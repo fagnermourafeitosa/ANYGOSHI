@@ -1,0 +1,23 @@
+{
+  "name": "anygoshi",
+  "productName": "Anygoshi",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/main.ts src/preload.ts src/segment-worker.ts --bundle --packages=external --platform=node --format=cjs --outdir=dist && esbuild src/renderer/index.ts --bundle --loader:.woff2=file --outfile=dist/renderer.js",
+    "start": "npm run build && electron ."
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "electron": "45.7.0",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3"
+  },
+  "dependencies": {
+    "@fontsource-variable/nunito": "5.3.1",
+    "bitmap-sdf": "1.0.4",
+    "onnxruntime-node": "1.31.1",
+    "simplex-noise": "4.0.3"
+  }
+}
