@@ -6,7 +6,8 @@ import { Swarm } from './particles/swarm';
 
 const canvas = document.querySelector('canvas')!;
 const context = canvas.getContext('2d')!;
-const swarm = new Swarm(510, 214, 4200);
+const displaySize = 294;
+const swarm = new Swarm(displaySize, displaySize, 4200);
 const palette = ['#dfa310', '#ffc20a', '#ffd310', '#ffe034', '#fff175'];
 let pointer: Point | undefined;
 

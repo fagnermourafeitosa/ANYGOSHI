@@ -7,8 +7,8 @@ const segment = createSegmenter(join(app.getAppPath(), 'assets', 'models', 'u2ne
 
 function openLauncher(): void {
   const window = new BrowserWindow({
-    width: 520,
-    height: 224,
+    width: 320,
+    height: 320,
     frame: false,
     transparent: true,
     hasShadow: false,
