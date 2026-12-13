@@ -2,6 +2,12 @@
 // `AnygoshiBridge` as `window.anygoshi`; the main process handles each channel.
 import type { PortraitFrameId } from './portrait-frames';
 import type { Mood } from './mood';
+
+/** What the addons show: whether one holds the conversation, and each one's state. */
+export interface AddonView {
+  holding: boolean;
+  addons: Record<string, unknown>;
+}
 import type { EarlyReply, KnownAnimation, VoiceTurn } from './voice';
 
 export const channels = {
@@ -23,6 +29,8 @@ export const channels = {
   greet: 'company:greet',
   ownerHere: 'company:owner-here',
   longing: 'company:longing',
+  addonSay: 'addons:say',
+  addonView: 'addons:view',
 } as const;
 
 export interface AnygoshiBridge {
@@ -60,6 +68,11 @@ export interface AnygoshiBridge {
   ownerHere(): Promise<{ longing: number } | undefined>;
   /** How much it misses the owner, 0 to 1, sent now and then. */
   onLonging(listener: (level: number) => void): void;
+  /** A line an addon says on its own (a timer rang), to speak when the moment is free. */
+  onAddonSay(listener: (text: string) => void): void;
+  /** What the addons show, now and whenever it changes. */
+  addonView(): Promise<AddonView>;
+  onAddonView(listener: (view: AddonView) => void): void;
   /** What the body keeps from earlier conversations: its resting mood and the animations it made. */
   remembered(): Promise<{ baseline: Mood; animations: KnownAnimation[] }>;
 }

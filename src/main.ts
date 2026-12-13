@@ -16,6 +16,7 @@ import { inputSize } from './segmentation';
 import type { VoiceTurn } from './voice';
 import { describeMood, moodNames } from './mood';
 import { createLife, type Life } from './memory/life';
+import { createAddons } from './addons';
 
 const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
@@ -108,6 +109,14 @@ function openDisplay(life: Life): void {
     },
   });
 
+  // The addons the owner asked for (src/addons/): some words are answered locally.
+  const addons = createAddons({
+    say: text => { if (!window.isDestroyed()) window.webContents.send(channels.addonSay, text); },
+    show: view => { if (!window.isDestroyed()) window.webContents.send(channels.addonView, view); },
+    load: key => life.value(key),
+    save: (key, value) => life.setValue(key, value),
+  });
+
   // For tuning the prompt without speaking: ANYGOSHI_TEST_QUESTIONS="first|second" answers
   // these, in order, instead of what the microphone heard.
   const testQuestions = process.env.ANYGOSHI_TEST_QUESTIONS?.split('|') ?? [];
@@ -126,6 +135,12 @@ function openDisplay(life: Life): void {
     if (!transcript) return { transcript, notice: 'Não entendi a fala. Tente de novo.' };
     const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
     if (dev !== true) life.heard();
+    // An addon may answer on its own, with no call to Claude.
+    const local = addons.hear(transcript);
+    if (local) {
+      if (debug) console.log(`[addon] ouvi "${transcript}" → ${local.say || '(silêncio)'}`);
+      return { transcript, said: local.say, timing: { hearMs, thinkMs: 0 } };
+    }
     return answer(transcript, dev === true, doing, hearMs);
   }
 
@@ -152,6 +167,7 @@ function openDisplay(life: Life): void {
       });
       const thinkMs = Date.now() - started;
       if (dev !== true) life.record(heardAs, reply);
+      void addons.act(reply.addons);
       // For tuning the prompt: ANYGOSHI_LOG_REPLIES=1 prints every reply with its time.
       if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: thinkMs, reply }, null, 1));
       if (debug) {
@@ -169,7 +185,8 @@ function openDisplay(life: Life): void {
 
   const { ipc } = window.webContents;
   ipc.once(channels.sceneReady, () => window.show());
-  if (zoom !== 1) window.webContents.on('did-finish-load', () => window.webContents.setZoomFactor(zoom));
+  // Always set: Chromium remembers a page's zoom, so a debug run would leave it 5x bigger.
+  window.webContents.on('did-finish-load', () => window.webContents.setZoomFactor(zoom));
   ipc.handle(channels.segment, (_, pixels) => segmentPixels(pixels));
   ipc.handle(channels.portraitFrame, (_, id) => readPortraitFrame(id));
   ipc.handle(channels.microphone, () =>
@@ -181,6 +198,8 @@ function openDisplay(life: Life): void {
   // The camera sees the owner: a reunion, after a real absence, lets Anygoshi speak first.
   ipc.handle(channels.ownerHere, () => {
     const reunion = life.seen();
+    // Focusing, it does not speak first.
+    if (addons.holding()) return undefined;
     if (reunion && debug) console.log(`[companhia] reencontro · saudade ${reunion.longing.toFixed(2)}`);
     return reunion;
   });
@@ -213,6 +232,7 @@ function openDisplay(life: Life): void {
     self.mood.reset();
     return self.mood.baseline;
   });
+  ipc.handle(channels.addonView, () => addons.view());
   ipc.handle(channels.remembered, () => ({ baseline: self.mood.baseline, animations: life.repertoire() }));
   // Closing the window ends the conversation.
   window.on('closed', () => life.close());

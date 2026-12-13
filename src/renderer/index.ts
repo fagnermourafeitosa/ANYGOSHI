@@ -7,6 +7,7 @@ import { drawSwarm } from './particles/render';
 import { startDebug } from './debug';
 import { bindVoiceControl } from './voice-control';
 import { bindCompany } from './company';
+import { bindAddonViews } from './addons';
 
 const canvas = document.querySelector('canvas')!;
 const context = canvas.getContext('2d')!;
@@ -32,6 +33,7 @@ async function start(): Promise<void> {
   bindShortcuts(display);
   const { notify, speakFirst } = bindVoiceControl(display);
   const ownerSeen = bindCompany(display, speakFirst);
+  const paintAddons = bindAddonViews(display, document.querySelector<HTMLElement>('.addons')!);
   if (await window.anygoshi.debugMode()) startDebug(() => display.state);
   display.showBeing();
   watchFace(face => {
@@ -51,6 +53,7 @@ async function start(): Promise<void> {
     previous = now;
     display.step(dt, pointer(), reducedMotion.matches);
     drawSwarm(context, display.swarm, display.presence.breath, now / 1000);
+    if (display.showingBeing) paintAddons(context, display.swarm.width);
     requestAnimationFrame(frame);
   }
   frame(previous);

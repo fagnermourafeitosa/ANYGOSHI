@@ -49,6 +49,11 @@ function blend(seconds: number): Rgb[] {
   return progress >= 1 ? to : to.map((shade, i) => mix(from[i], shade, progress));
 }
 
+/** The particles' current shades, darkest to lightest (five). */
+export function particleShades(): readonly string[] {
+  return palette;
+}
+
 /** Paints the swarm in its own logical coordinates; the caller sets the scale. */
 export function drawSwarm(context: CanvasRenderingContext2D, swarm: Swarm, breath: number, seconds: number): void {
   context.clearRect(0, 0, swarm.width, swarm.height);

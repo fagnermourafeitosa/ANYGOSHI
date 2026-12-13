@@ -8,7 +8,7 @@ import { moodBaseline, type MoodState } from '../mood';
 import type { VoiceReply } from '../voice';
 import { sumUpEpisode } from './consolidate';
 import { createRecall } from './recall';
-import { openMemory, type SavedAnimation } from './store';
+import { type FactKind, factKinds, openMemory, type SavedAnimation } from './store';
 
 // After this long without talking, the next words start a new conversation.
 const silenceEndsConversation = 30 * 60_000;
@@ -111,6 +111,12 @@ export function createLife(file: string, log: (line: string) => void) {
       episode ??= memory.openEpisode();
       memory.addTurn(episode, heard, reply.speech);
       lastTurn = Date.now();
+      // What the owner asked to keep is kept at once, not at the end of the conversation.
+      for (const line of reply.remember ?? []) {
+        const [, kind, text] = /^\s*(\w+)\s*:\s*(.+)$/.exec(String(line)) ?? [];
+        if (factKinds.includes(kind as FactKind) && text?.trim()) memory.addFact(kind as FactKind, text.trim());
+      }
+      if (reply.remember?.length) log(`[memória] guardado na hora · ${reply.remember.length}`);
       for (const moment of reply.moments ?? []) {
         for (const animation of moment.animations ?? []) {
           const name = String(animation.name ?? '').slice(0, 60);
@@ -127,6 +133,10 @@ export function createLife(file: string, log: (line: string) => void) {
       close();
       await Promise.race([Promise.allSettled([...summing]), new Promise(resolve => setTimeout(resolve, ms))]);
     },
+
+    /** A small value kept across runs (for the addons). */
+    value: (key: string) => memory.value(key),
+    setValue: (key: string, value: unknown) => memory.setValue(key, value),
 
     /** The animations it made, for the body to know them by name. */
     repertoire(): SavedAnimation[] {

@@ -196,6 +196,15 @@ export function openMemory(file: string) {
       setSelf('baseline', mood);
     },
 
+    /** A small value kept across runs, by key. */
+    value(key: string): unknown {
+      return getSelf(`value:${key}`);
+    },
+
+    setValue(key: string, value: unknown): void {
+      setSelf(`value:${key}`, value);
+    },
+
     /** When it was last with the owner (seen or talking); undefined if never. */
     lastTogether(): number | undefined {
       const saved = getSelf('last_together') as number | undefined;

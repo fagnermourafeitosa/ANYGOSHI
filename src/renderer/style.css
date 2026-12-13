@@ -316,3 +316,59 @@ canvas {
   color: #9fd3ff;
   box-shadow: 0 0 0 3px #7fc4ff22;
 }
+
+/* Addons (timer, pomodoro): a quiet strip at the bottom of the screen. */
+.addons {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 12px;
+  left: 0;
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  margin: 0;
+  pointer-events: none;
+}
+
+.addons[hidden] {
+  display: none;
+}
+
+.addon {
+  max-width: 82%;
+  margin: 0;
+  overflow: hidden;
+  color: #a88d4f;
+  font: 600 11px/1.3 Nunito, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The buttons stay out of sight until the pointer is over the device (or a key moves focus to them). */
+.voice-button,
+.reset-button,
+.dev-button {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.device:hover .voice-button,
+.device:hover .reset-button,
+.device:hover .dev-button,
+.oled:focus-within .voice-button,
+.oled:focus-within .reset-button,
+.oled:focus-within .dev-button {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.device:hover .reset-button:disabled {
+  opacity: 0.4;
+}
+
+.device.speaking .reset-button {
+  opacity: 0;
+  pointer-events: none;
+}

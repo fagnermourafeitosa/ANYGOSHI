@@ -15,14 +15,16 @@ import { z } from 'zod';
 // The system prompt: who Anygoshi is, how its body works and how to write the
 // animation code that moves it. Its example animations are also what the body
 // runs when Claude calls one by name (see animations.ts).
-import instructions from './prompt.md';
+import basePrompt from './prompt.md';
+import { addonInstructions, addonReplyField } from './addons';
+import { factKinds } from './memory/store';
 // Dev mode only: what it can do there. Never part of the normal conversation.
 import devInstructions from './dev-prompt.md';
 import { devTools } from './dev-tools';
 import { type Mood, MoodState, moodNames } from './mood';
 import { defaultColor, type EarlyReply, forms, gazes, parseColor, postureRanges, VoiceReply } from './voice';
 
-export const model = 'claude-sonnet-5-5';
+export const model = 'claude-haiku-5-5';
 // Store the key with: security add-generic-password -U -s anygoshi -a anthropic -w
 export const keychain = { service: 'anygoshi', account: 'anthropic' };
 
@@ -82,7 +84,13 @@ const replySchema = z.object({
   })).describe('The performance while speaking, in order; the first starts at word 0.'),
   after: posture.describe('The posture held after speaking.'),
   keep_form: z.boolean().describe('True when the owner asked you to become the emoji or image and stay that way: you end the reply as it and stay until they ask to go back. False otherwise.'),
+  // Plain strings, not objects: the reply's grammar has a size limit.
+  remember: z.array(z.string()).describe(`What the owner asked you, in this turn, to remember or keep: kept now, at once. Each one "kind: one short sentence in English", kind one of ${factKinds.join(', ')} (owner: about them; bond: about the two of you; self: about you). Empty otherwise.`),
+  addons: addonReplyField,
 });
+
+// The prompt, with what Claude must know about the addons.
+const instructions = `${basePrompt}\n\n# Addons\nSmall skills the owner added. Fill their fields of the reply only as described:\n${addonInstructions}`;
 
 const clock = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeStyle: 'short' });
 
@@ -183,8 +191,6 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
         const stream = client.beta.messages.stream({
           model,
           max_tokens: dev ? 16_000 : 8_000,
-          betas: ['server-side-fallback-2026-07-01'],
-          fallbacks: 'default',
           system,
           messages: [...history, ...exchange],
           ...(dev ? { tools: devTools, ...(answerNow ? { tool_choice: { type: 'none' as const } } : {}) } : {}),

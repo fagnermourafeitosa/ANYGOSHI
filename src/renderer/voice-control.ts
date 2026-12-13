@@ -339,8 +339,11 @@ export function bindVoiceControl(display: Display): VoiceControl {
     reset.disabled = true;
     try {
       display.hear(undefined);
-      text.say('pensando…');
-      display.setActivity('thinking');
+      // Focusing, nothing goes to Claude: no thinking face.
+      if (!display.focused) {
+        text.say('pensando…');
+        display.setActivity('thinking');
+      }
       const early = new Promise<EarlyReply>(resolve => { onEarly = resolve; });
       const outcome = ask().then(result => ({ result }), (error: unknown) => ({ error }));
       // Speaking starts as soon as the speech is known, before the reply is whole.
@@ -359,7 +362,14 @@ export function bindVoiceControl(display: Display): VoiceControl {
         if (mood) display.setMood(mood);
         debugTurn({ change: reply?.mood, timing: done.result.timing, picture: reply?.moments.some(moment => moment.form === 'image') ? 'buscando…' : 'nenhuma' });
         if (!speaking) {
-          if (reply) {
+          if (done.result.said !== undefined) {
+            // Answered locally by an addon: a short line in its own voice, or silence.
+            if (done.result.said) await speak(localLine(done.result.said), Promise.resolve(undefined));
+            else {
+              display.setActivity('idle');
+              text.close();
+            }
+          } else if (reply) {
             await speak(reply, Promise.resolve(reply));
           } else {
             // A turn that failed leaves the body where it is: only "new conversation" resets it.
@@ -379,8 +389,22 @@ export function bindVoiceControl(display: Display): VoiceControl {
       reset.disabled = false;
       listener.release();
       if (notes.length) announceNext();
+      else sayNext();
     }
   }
+
+  // Lines the addons say on their own (a timer rang) wait for a free moment.
+  const lines: string[] = [];
+  const localLine = (speech: string): EarlyReply => ({ speech, emoji: '', image_url: '', image_search: '', color: '' });
+  function sayNext(): void {
+    if (turnRunning || hearing || !lines.length) return;
+    const line = lines.shift()!;
+    void runTurn(async () => ({ transcript: '', said: line }));
+  }
+  window.anygoshi.onAddonSay(line => {
+    lines.push(line);
+    sayNext();
+  });
 
   const listener = new VoiceListener({
     onSpeechStart() {
@@ -397,6 +421,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
     },
     onDiscard() {
       hearing = false;
+      setTimeout(sayNext, 0);
       // Not a turn after all: what it was doing is no longer news.
       display.takeIdleNote();
       display.hear(undefined);

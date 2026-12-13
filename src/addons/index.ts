@@ -1,0 +1,80 @@
+// The addons the owner asked for, and how the app talks to them. Words go to
+// the addons first; whatever an addon understands is answered locally and never
+// reaches Claude. While an addon holds the conversation, only addons are heard.
+import { z } from 'zod';
+import type { Addon, AddonHost, AddonModule, Heard } from './addon';
+import { agenda } from './agenda';
+import { pomodoro } from './pomodoro';
+import { timer } from './timer';
+import { words } from './words';
+
+/** Every addon, in the order they hear the owner. */
+export const addonModules: readonly AddonModule[] = [pomodoro, timer, agenda];
+
+/** The addons' fields of Claude's reply, as one object. */
+export const addonReplyField = z.object(Object.fromEntries(
+  addonModules.filter(module => module.reply).map(module => [module.name, module.reply!.field]),
+)).describe('Fields for your addons; see the addons section. Empty arrays and strings when not used.');
+
+/** What Claude must know about the addons, for the system prompt. */
+export const addonInstructions = addonModules
+  .filter(module => module.reply)
+  .map(module => `- ${module.name}: ${module.reply!.instructions}`)
+  .join('\n');
+
+export interface AddonIO {
+  say(text: string): void;
+  /** Everything to show changed: `holding` and each addon's state by name. */
+  show(view: { holding: boolean; addons: Record<string, unknown> }): void;
+  load(key: string): unknown;
+  save(key: string, value: unknown): void;
+}
+
+export function createAddons(io: AddonIO) {
+  const addons = new Map<string, Addon>();
+  const holding = () => [...addons.values()].some(addon => addon.holding?.() ?? false);
+  const view = () => ({
+    holding: holding(),
+    addons: Object.fromEntries([...addons].map(([name, addon]) => [name, addon.state?.()]).filter(([, state]) => state !== undefined)),
+  });
+  for (const module of addonModules) {
+    const host: AddonHost = {
+      say: io.say,
+      changed: () => io.show(view()),
+      load: <T>(key: string) => io.load(`addon:${module.name}:${key}`) as T | undefined,
+      save: (key, value) => io.save(`addon:${module.name}:${key}`, value),
+    };
+    addons.set(module.name, module.create(host));
+  }
+
+  return {
+    /** The owner's words: answered by an addon, or undefined for Claude to answer. */
+    hear(text: string): Heard | undefined {
+      const heard = words(text);
+      const held = holding();
+      for (const addon of addons.values()) {
+        if (held && !addon.holding?.()) continue;
+        const answer = addon.hear?.(heard);
+        if (answer) return answer;
+      }
+      // Held: whatever no addon took goes unanswered.
+      return held ? { say: '' } : undefined;
+    },
+
+    /** True while an addon holds the conversation. */
+    holding,
+
+    /** Acts on the addons' fields of a reply; failures are said out loud. */
+    async act(fields: Record<string, unknown> | undefined): Promise<void> {
+      if (!fields) return;
+      for (const [name, value] of Object.entries(fields)) {
+        const failed = await addons.get(name)?.onReply?.(value);
+        if (failed) io.say(failed);
+      }
+    },
+
+    view,
+  };
+}
+
+export type Addons = ReturnType<typeof createAddons>;

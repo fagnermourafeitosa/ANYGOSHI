@@ -100,6 +100,10 @@ export interface VoiceReply {
   image_search: string;
   /** A new body color as #rrggbb, when the owner asked for one; empty keeps the current color. */
   color: string;
+  /** What the owner asked, this turn, to be remembered at once. */
+  remember?: string[];
+  /** The addons' fields (see src/addons/). */
+  addons?: Record<string, unknown>;
 }
 
 /** An animation Anygoshi wrote in an earlier conversation, to reuse by name. */
@@ -149,6 +153,8 @@ export interface VoiceTurn {
   mood?: Feelings;
   /** Its resting mood, where the feelings settle; it drifts over many conversations. */
   baseline?: Feelings;
+  /** Answered locally by an addon, with no reply from Claude: the line to say, empty for silence. */
+  said?: string;
   /** How long transcribing and replying took, in milliseconds. */
   timing?: { hearMs: number; thinkMs: number };
   notice?: string;

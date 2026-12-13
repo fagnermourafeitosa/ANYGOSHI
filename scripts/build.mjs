@@ -43,7 +43,7 @@ await build({
   packages: 'external',
   platform: 'node',
   format: 'cjs',
-  loader: { '.md': 'text' },
+  loader: { '.md': 'text', '.applescript': 'text' },
 });
 
 await build({

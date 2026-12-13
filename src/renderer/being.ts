@@ -347,6 +347,25 @@ export class Being {
     if (level !== undefined) this.heardLoudest = Math.max(level, this.heardLoudest * 0.995, 0.01);
   }
 
+  // Focusing with the owner: none of its own actions in the silence.
+  private focus = false;
+
+  setFocus(focus: boolean): void {
+    this.focus = focus;
+  }
+
+  get focused(): boolean {
+    return this.focus;
+  }
+
+  // Making room on screen for an addon: 0 full size, 1 shrunk to the middle.
+  private compactGoal = 0;
+  private compact = 0;
+
+  setCompact(compact: boolean): void {
+    this.compactGoal = compact ? 1 : 0;
+  }
+
   /** How much it misses the owner, 0 to 1. */
   setLonging(level: number): void {
     this.reunion.setLonging(level);
@@ -369,9 +388,11 @@ export class Being {
     this.time += dt;
     this.mood = fade(this.feeling, this.time - this.feltAt, this.baseline);
     this.arrival = Math.min(1, this.arrival + dt / 1.4);
-    const free = this.activity === 'idle' && this.speech === undefined && !this.animations.gesturing;
+    const free = this.activity === 'idle' && this.speech === undefined && !this.animations.gesturing && !this.focus;
     this.idleShift = this.idle.step(dt, this.time, free, this.mood, reducedMotion);
     this.reunionShift = this.reunion.step(this.time);
+    // Shrinking and growing back take about a second.
+    this.compact += (this.compactGoal - this.compact) * (reducedMotion ? 1 : 1 - Math.exp(-dt * 4));
     this.ease(dt, reducedMotion);
     this.look(dt, pointer);
     this.blink(dt);
@@ -637,7 +658,8 @@ export class Being {
     const nod = Math.sin(Math.PI * clamp((t - this.nodAt) / 0.5));
     const { lean, talk, leanIn } = this;
     const sway = talk * Math.sin(t * 0.9);
-    const scale = amplify(p.size, 1, 2.2) * motion.scale * (1 + 0.04 * leanIn);
+    const room = this.compact;
+    const scale = amplify(p.size, 1, 2.2) * motion.scale * (1 + 0.04 * leanIn) * (1 - 0.58 * room);
     const stretch = amplify(p.stretch, 1, 2.2);
     const radius = bodyRadius * scale * (1 + 0.03 * breath + 0.08 * this.voice + 0.06 * beat + 0.04 * this.hearing);
     // Keep the widest posture inside the screen.
@@ -645,8 +667,9 @@ export class Being {
     const radiusY = Math.min(112, radius * Math.sqrt(stretch));
     const hop = Math.abs(Math.sin(t * 5.2)) * p.bounce * 16;
     // Where Claude placed the body: it stays there, as far as the screen's edge allows.
-    const placeX = p.x * Math.max(0, this.width / 2 - radiusX - 6);
-    const placeY = p.y * Math.max(0, this.height / 2 - radiusY - 6);
+    // Shrunk for an addon, it sits in the middle, a little high, wherever it was placed.
+    const placeX = p.x * Math.max(0, this.width / 2 - radiusX - 6) * (1 - room);
+    const placeY = p.y * Math.max(0, this.height / 2 - radiusY - 6) * (1 - room) - this.height * 0.05 * room;
     const centerX = this.width / 2 + placeX + this.headX * 4 + motion.x + lean.x * 5 + sway * 3;
     const centerY = this.height / 2 + placeY + 6 - breath * 1.5 - hop + this.headY * 3 + beat * 5 + motion.y
       + lean.y * 3 + leanIn * 3 + nod * 4 - perk * 3;

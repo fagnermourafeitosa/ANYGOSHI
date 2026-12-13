@@ -213,6 +213,21 @@ export class Display {
     this.being.setMood(mood);
   }
 
+  /** While focusing (an addon holds the conversation), the body keeps still and quiet. */
+  setFocus(focus: boolean): void {
+    this.being.setFocus(focus);
+  }
+
+  /** True while an addon holds the conversation. */
+  get focused(): boolean {
+    return this.being.focused;
+  }
+
+  /** While an addon needs the screen, the body shrinks to the middle. */
+  setCompact(compact: boolean): void {
+    this.being.setCompact(compact);
+  }
+
   /** How much it misses the owner, 0 to 1. */
   setLonging(level: number): void {
     this.being.setLonging(level);

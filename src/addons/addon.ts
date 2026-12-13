@@ -1,0 +1,56 @@
+// What an addon is: a small skill of Anygoshi's that the owner asked for, kept
+// apart from the creature itself. An addon may:
+// - understand some of the owner's words on its own, with no call to Claude
+//   (fixed commands, parsed locally), and answer them with a short local line;
+// - hold the conversation, so nothing else is answered while it is on;
+// - add a field to Claude's reply, when only Claude can understand the request,
+//   and act on it once the reply is written;
+// - speak on its own when something it keeps track of happens;
+// - show its state on screen (see renderer/addons/).
+// To add one, write a folder here and list it in index.ts; nothing else changes.
+import type { z } from 'zod';
+
+/** What an addon answers to words it understood. */
+export interface Heard {
+  /** A short line to say out loud, locally; empty to stay silent. */
+  say: string;
+}
+
+/** What the app gives an addon. */
+export interface AddonHost {
+  /** Says a line out loud, locally, as soon as the moment is free. */
+  say(text: string): void;
+  /** The addon's state changed: the screen is redrawn. */
+  changed(): void;
+  /** A small value kept across runs, in the long memory. */
+  load<T>(key: string): T | undefined;
+  save(key: string, value: unknown): void;
+}
+
+/** An addon as listed in index.ts: what Claude must know about it, and how to start it. */
+export interface AddonModule {
+  /** A short id, also the key of its state on screen and of its reply field. */
+  readonly name: string;
+  /** A field of Claude's reply, and how to fill it, in English for Claude. */
+  readonly reply?: { field: z.ZodType; instructions: string };
+  create(host: AddonHost): Addon;
+}
+
+export interface Addon {
+  /** Understands the owner's words on its own, or returns undefined to let them pass. */
+  hear?(words: Words): Heard | undefined;
+  /** True while it holds the conversation: words it does not understand are not answered. */
+  holding?(): boolean;
+  /** Acts on its field of a reply. Resolves with a line to say when it failed. */
+  onReply?(value: unknown): Promise<string | undefined>;
+  /** Its state for the screen, or undefined when there is nothing to show. */
+  state?(): unknown;
+}
+
+/** The owner's words, as heard and in a form easy to match. */
+export interface Words {
+  /** As transcribed. */
+  text: string;
+  /** Lower case, without accents or punctuation, single spaces. */
+  plain: string;
+}
