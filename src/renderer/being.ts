@@ -57,7 +57,11 @@ const activityShifts: Record<Activity, Partial<Posture>> = {
 const nodeCount = 170;
 const eyeParticles = 380;
 const bodyRadius = 82;
-const blinkDuration = 0.16;
+// A blink closes fast, holds an instant and opens more slowly, as eyelids do.
+const blinkClose = 0.09;
+const blinkHold = 0.04;
+const blinkOpen = 0.17;
+const blinkDuration = blinkClose + blinkHold + blinkOpen;
 const pulseSpeed = 2.2;
 // Particles thrown off as sparks fly free for a while, then the springs pull them back.
 const sparkDrag = 1.1;
@@ -108,11 +112,23 @@ export class Being {
   private arrival = 0;
   private readonly animations = new AnimationHost();
 
+  // The eyes reach where they look first; the head turns after them, slower.
   private gazeX = 0;
   private gazeY = 0;
+  private headX = 0;
+  private headY = 0;
   private lookX = 0;
   private lookY = 0;
   private untilGlance = 1;
+  // Small quick jumps of the eyes alone, as living eyes never hold perfectly still.
+  private dartX = 0;
+  private dartY = 0;
+  private untilDart = 1;
+  private dartAt = -1;
+  // Glances back at the person: often while speaking, and after finishing a gesture.
+  private untilContact = 4;
+  private contactUntil = 0;
+  private wasAnimating = false;
   private face?: SeenFace & { seen: number };
 
   private untilBlink = 1.5 + Math.random() * 2;
@@ -196,6 +212,8 @@ export class Being {
       const [low, high] = postureRanges[name];
       this.pose[name] = clamp(value, low, high);
     }
+    // A change of expression often starts with a blink.
+    if (this.blinkTime < 0 && Math.random() < 0.4) this.startBlink();
   }
 
   /** Back to the neutral posture, looking at the person. */
@@ -327,7 +345,21 @@ export class Being {
     const recentFace = this.face && this.time - this.face.seen < 1 ? this.face : undefined;
     this.untilGlance -= dt;
 
-    if (this.activity === 'thinking') {
+    // Finishing a gesture, it looks at the person to see how it landed.
+    const animating = this.animations.active;
+    if (this.wasAnimating && !animating && this.activity === 'speaking') this.contactUntil = this.time + 1 + Math.random() * 0.4;
+    this.wasAnimating = animating;
+    // Looking away while speaking, it keeps coming back to the person's eyes.
+    if (this.activity === 'speaking' && this.directedGaze && this.directedGaze !== 'vacant' && (this.untilContact -= dt) <= 0) {
+      this.contactUntil = this.time + 0.7 + Math.random() * 0.5;
+      this.untilContact = 3 + Math.random() * 3;
+    }
+    const contact = this.activity !== 'thinking' && this.time < this.contactUntil;
+
+    if (contact) {
+      this.lookX = recentFace ? clamp((0.5 - recentFace.x) * 2.6, -1, 1) : 0;
+      this.lookY = recentFace ? clamp((recentFace.y - 0.42) * 2.2, -1, 1) : 0;
+    } else if (this.activity === 'thinking') {
       // Looking up and aside, as if recalling something.
       if (this.untilGlance <= 0) {
         this.lookX = (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.4);
@@ -363,6 +395,32 @@ export class Being {
     if (jump > 0.6 && this.blinkTime < 0 && Math.random() < dt * 8) this.startBlink();
     this.gazeX = approach(this.gazeX, this.lookX, dt, 0.05);
     this.gazeY = approach(this.gazeY, this.lookY, dt, 0.05);
+    this.headX = approach(this.headX, this.lookX, dt, 0.22);
+    this.headY = approach(this.headY, this.lookY, dt, 0.22);
+
+    // Darts: wider while the mind wanders, almost none while holding the person's eyes.
+    const focused = contact || (!this.directedGaze && (recentFace !== undefined || this.activity === 'listening'));
+    if ((this.untilDart -= dt) <= 0) {
+      this.untilDart = 1 + Math.random() * 1.25;
+      if (!animating) {
+        const reach = focused ? 0.012 : 0.06;
+        const x = (Math.random() * 2 - 1) * reach;
+        const y = (Math.random() * 2 - 1) * reach * 0.7;
+        // A long jump squints the eyes for an instant, like a tiny blink.
+        if (Math.hypot(x - this.dartX, y - this.dartY) > 0.04) this.dartAt = this.time;
+        this.dartX = x;
+        this.dartY = y;
+      }
+    }
+  }
+
+  /** How closed the eyelids are in the current blink, from 0 (open) to 1. */
+  private closedness(): number {
+    const time = this.blinkTime;
+    if (time < 0) return 0;
+    if (time < blinkClose) return smoothstep(0, blinkClose, time);
+    if (time < blinkClose + blinkHold) return 1;
+    return 1 - smoothstep(blinkClose + blinkHold, blinkDuration, time);
   }
 
   private startBlink(): void {
@@ -375,7 +433,9 @@ export class Being {
       this.blinkTime += dt;
       if (this.blinkTime >= blinkDuration) {
         this.blinkTime = -1;
-        this.untilBlink = this.blinkAgain ? 0.1 : 2 + Math.random() * 4.5;
+        // People blink more while talking or listening than while idle.
+        const engaged = this.activity === 'speaking' || this.activity === 'listening';
+        this.untilBlink = this.blinkAgain ? 0.12 : engaged ? 1.8 + Math.random() * 2.7 : 2.5 + Math.random() * 4.5;
         this.blinkAgain = false;
       }
     } else if ((this.untilBlink -= dt) <= 0) {
@@ -398,16 +458,16 @@ export class Being {
     const radiusX = Math.min(112, radius / Math.sqrt(stretch));
     const radiusY = Math.min(112, radius * Math.sqrt(stretch));
     const hop = Math.abs(Math.sin(t * 5.2)) * p.bounce * 16;
-    const centerX = this.width / 2 + this.gazeX * 4 + motion.x;
-    const centerY = this.height / 2 + 6 - breath * 1.5 - hop + this.gazeY * 3 + beat * 5 + motion.y;
+    const centerX = this.width / 2 + this.headX * 4 + motion.x;
+    const centerY = this.height / 2 + 6 - breath * 1.5 - hop + this.headY * 3 + beat * 5 + motion.y;
     const tilt = p.tilt * 1.8 + motion.roll + Math.sin(t * 0.5) * 0.06 * p.energy + this.voice * Math.sin(t * 2.1) * 0.05;
     const cos = Math.cos(tilt);
     const sin = Math.sin(tilt);
 
     // The network turns on its own and leans toward where it looks.
     const turn = motion.yaw;
-    const yaw = this.spinAngle + this.gazeX * 0.45 + turn;
-    const pitch = this.gazeY * 0.35 + Math.sin(t * 0.23) * 0.12 + beat * 0.35;
+    const yaw = this.spinAngle + this.headX * 0.45 + turn;
+    const pitch = this.headY * 0.35 + Math.sin(t * 0.23) * 0.12 + beat * 0.35;
     const cy = Math.cos(yaw);
     const sy = Math.sin(yaw);
     const cp = Math.cos(pitch);
@@ -438,16 +498,25 @@ export class Being {
       this.nodeDepth[n] = clamp((depth + 1.05) / 2.1);
     }
 
-    const closed = this.blinkTime >= 0 ? Math.sin(Math.PI * this.blinkTime / blinkDuration) ** 0.7 : 0;
+    const closed = this.closedness();
+    const squint = this.dartAt >= 0 ? 0.25 * clamp(1 - (t - this.dartAt) / 0.1) : 0;
     const eyeSize = amplify(p.eyeSize, 1, 2);
     const eyeRadiusX = 0.12 * radiusX * eyeSize;
     const eyeRadiusY = 0.17 * radiusY * eyeSize * (1 + beat * 0.12);
+    // Looking down, the eyes shrink and come closer; looking up, they open a little.
+    const lookingDown = Math.max(0, this.gazeY);
+    const vertical = this.gazeY < 0 ? 1 - 0.08 * this.gazeY : 1 - 0.12 * lookingDown;
     const eyes = [-1, 1].map((side, index) => {
       // The eyes sit on the front of the sphere; a turn carries them around the back.
-      const around = Math.asin(side * 0.34) + turn;
+      const around = Math.asin(side * 0.34 * (1 - 0.12 * lookingDown)) + turn;
       const facing = smoothstep(-0.15, 0.35, Math.cos(around));
-      const baseX = Math.sin(around) + this.gazeX * 0.2 * facing;
-      const baseY = -0.05 + this.gazeY * 0.15;
+      const baseX = Math.sin(around) + (this.gazeX * 0.2 + this.dartX) * facing;
+      const baseY = -0.05 + this.gazeY * 0.15 + this.dartY;
+      // The eye on the side it looks toward is nearer to the viewer, so a little bigger.
+      const near = 1 + 0.08 * side * this.gazeX;
+      // A closing eye flattens and widens, squash and stretch.
+      const rx = eyeRadiusX * near * (1 + 0.25 * closed);
+      const ry = eyeRadiusY * near * vertical;
       const slot = nodeCount + index;
       points.set([baseX, baseY, 1, -1], slot * 4);
       const opening = side === 1 ? motion.eyeRight : motion.eyeLeft;
@@ -456,7 +525,9 @@ export class Being {
         x: (baseX + (offsets ? offsets[slot * 3] : 0)) * radiusX,
         y: (baseY + (offsets ? offsets[slot * 3 + 1] : 0)) * radiusY,
         facing,
-        open: Math.max(0.04, facing * opening * p.eyeOpen * (1 - closed) * (1 - Math.max(0, side * p.asymmetry) * 0.45)),
+        rx,
+        ry,
+        open: Math.max(0.04, facing * opening * p.eyeOpen * (1 - closed) * (1 - squint) * (1 - Math.max(0, side * p.asymmetry) * 0.45)),
         angle: -side * p.eyeSlant * 0.75,
       };
     });
@@ -496,8 +567,8 @@ export class Being {
       if (role === 0) {
         const eye = eyes[i < eyeParticles ? 0 : 1];
         const u = this.u[i];
-        const x = u * eyeRadiusX;
-        const y = this.v[i] * eyeRadiusY * eye.open - p.eyeSmile * (1 - u * u) * eyeRadiusY * 1.1;
+        const x = u * eye.rx;
+        const y = this.v[i] * eye.ry * eye.open - p.eyeSmile * (1 - u * u) * eye.ry * 1.1;
         const ec = Math.cos(eye.angle);
         const es = Math.sin(eye.angle);
         localX = eye.x + x * ec - y * es;
@@ -540,8 +611,8 @@ export class Being {
         brightness += this.voice * 0.25 * depth;
         // Dark sockets around the eyes make them read; they stay while blinking.
         for (const eye of eyes) {
-          const dx = (localX - eye.x) / (eyeRadiusX * 1.7);
-          const dy = (localY - eye.y) / (eyeRadiusY * 1.5);
+          const dx = (localX - eye.x) / (eye.rx * 1.7);
+          const dy = (localY - eye.y) / (eye.ry * 1.5);
           brightness *= 1 - eye.facing * 0.95 * (1 - smoothstep(0.6, 1, Math.hypot(dx, dy)));
         }
       }
