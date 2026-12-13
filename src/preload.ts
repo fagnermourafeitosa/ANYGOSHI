@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { AnygoshiBridge, channels } from './ipc';
+import type { EarlyReply } from './voice';
 
 const bridge: AnygoshiBridge = {
   sceneReady: () => ipcRenderer.send(channels.sceneReady),
@@ -18,7 +19,10 @@ const bridge: AnygoshiBridge = {
   fetchImage: (url, search) => ipcRenderer.invoke(channels.image, url, search),
   resetConversation: () => ipcRenderer.invoke(channels.reset),
   debugMode: () => ipcRenderer.invoke(channels.debug),
-  synthesize: reply => ipcRenderer.invoke(channels.synthesize, reply.speech),
+  onEarly: listener => {
+    ipcRenderer.on(channels.early, (_, early: EarlyReply) => listener(early));
+  },
+  synthesize: text => ipcRenderer.invoke(channels.synthesize, text),
 };
 
 contextBridge.exposeInMainWorld('anygoshi', bridge);

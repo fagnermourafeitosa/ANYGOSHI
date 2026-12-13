@@ -28,6 +28,8 @@ let from = gold;
 let to = gold;
 let changedAt = -Infinity;
 let palette = gold.map(css);
+// Whether the palette already shows the end of the last change.
+let settled = true;
 
 function css([r, g, b]: Rgb): string {
   return `rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;
@@ -39,6 +41,7 @@ export function setParticleColor(color: string, seconds: number): void {
   from = current;
   to = shadesOf(hex(color));
   changedAt = seconds;
+  settled = false;
 }
 
 function blend(seconds: number): Rgb[] {
@@ -49,7 +52,12 @@ function blend(seconds: number): Rgb[] {
 /** Paints the swarm in its own logical coordinates; the caller sets the scale. */
 export function drawSwarm(context: CanvasRenderingContext2D, swarm: Swarm, breath: number, seconds: number): void {
   context.clearRect(0, 0, swarm.width, swarm.height);
-  if (seconds - changedAt < colorChange + 0.1) palette = blend(seconds).map(css);
+  // Until the change has fully shown. Not by elapsed time alone: a frame can come
+  // late (a picture being cut out blocks drawing), and the end must not be missed.
+  if (!settled) {
+    palette = blend(seconds).map(css);
+    settled = seconds - changedAt >= colorChange;
+  }
   const radius = Math.min(1.1, Math.max(0.68, swarm.spacing * 0.32));
   const center = swarm.width / 2;
   for (const particle of swarm.particles) {

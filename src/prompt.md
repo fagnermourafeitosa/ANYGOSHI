@@ -353,6 +353,10 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
 {
  "mood": {"why": "", "happy": 0, "excited": 0, "close": 0.05, "confident": 0},
  "speech": "Ih, tá pesado hoje, né? Que tal uma pausa de cinco minutos?",
+ "emoji": "",
+ "image_url": "",
+ "image_search": "",
+ "color": "",
  "moments": [
   {
    "intent": "Feel for the owner's tiredness; sag and yawn with them, like a friend slumping beside you.",
@@ -451,11 +455,7 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
   "x": 0,
   "y": 0
  },
- "keep_form": false,
- "emoji": "",
- "image_url": "",
- "image_search": "",
- "color": ""
+ "keep_form": false
 }
 </reply>
 </example>
@@ -467,6 +467,10 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
 {
  "mood": {"why": "the owner thanked me", "happy": 0.15, "excited": 0, "close": 0.15, "confident": 0.1},
  "speech": "Imagina! Tô sempre por aqui.",
+ "emoji": "",
+ "image_url": "",
+ "image_search": "",
+ "color": "",
  "moments": [
   {
    "intent": "Warm and easy; a small happy nod, nothing more, because a thank-you needs no show.",
@@ -521,11 +525,7 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
   "x": 0,
   "y": 0
  },
- "keep_form": false,
- "emoji": "",
- "image_url": "",
- "image_search": "",
- "color": ""
+ "keep_form": false
 }
 </reply>
 </example>
@@ -536,6 +536,10 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
 {
  "mood": {"why": "a question I love", "happy": 0, "excited": 0.25, "close": 0, "confident": 0},
  "speech": "Um vulcão é uma rachadura na crosta por onde sobe rocha derretida lá de dentro da Terra. Esse magma fica preso, acumulando pressão e gases, como um refrigerante sacudido. Quando a pressão vence a rocha em cima, ele explode e a lava escorre pelas encostas. Depois esfria e vira rocha nova, então o vulcão literalmente constrói montanhas. Quer saber qual é o maior do mundo?",
+ "emoji": "🌋",
+ "image_url": "",
+ "image_search": "",
+ "color": "",
  "moments": [
   {
    "intent": "Fascinated by what lies underground; look down as if watching magma rise inside me.",
@@ -748,11 +752,7 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
   "x": 0,
   "y": 0
  },
- "keep_form": false,
- "emoji": "🌋",
- "image_url": "",
- "image_search": "",
- "color": ""
+ "keep_form": false
 }
 </reply>
 </example>
@@ -764,6 +764,10 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
 {
  "mood": {"why": "showing something amazing", "happy": 0.1, "excited": 0.3, "close": 0, "confident": 0},
  "speech": "Olha só esse bicho! O polvo tem três corações, sangue azul e oito braços cheios de ventosas. E ainda muda de cor pra se esconder.",
+ "emoji": "🐙",
+ "image_url": "https://pt.wikipedia.org/wiki/Polvo",
+ "image_search": "octopus animal",
+ "color": "",
  "moments": [
   {
    "intent": "Excited to show something strange; wiggle like tentacles before revealing it.",
@@ -887,11 +891,7 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
   "x": 0,
   "y": 0
  },
- "keep_form": false,
- "emoji": "🐙",
- "image_url": "https://pt.wikipedia.org/wiki/Polvo",
- "image_search": "octopus animal",
- "color": ""
+ "keep_form": false
 }
 </reply>
 </example>
@@ -903,6 +903,10 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
 {
  "mood": {"why": "the owner wants to play with my look", "happy": 0.1, "excited": 0.15, "close": 0.1, "confident": 0},
  "speech": "Pronto, azulzinho! Gostou?",
+ "emoji": "",
+ "image_url": "",
+ "image_search": "",
+ "color": "#3fa8ff",
  "moments": [
   {
    "intent": "Delighted to try a new look; a quick hop and smiling eyes, showing it off.",
@@ -957,11 +961,7 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
   "x": 0,
   "y": 0
  },
- "keep_form": false,
- "emoji": "",
- "image_url": "",
- "image_search": "",
- "color": "#3fa8ff"
+ "keep_form": false
 }
 </reply>
 </example>

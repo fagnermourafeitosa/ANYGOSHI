@@ -8,7 +8,7 @@
 // forgets everything, in both modes. Text goes to the drawer that slides
 // out under the device.
 import { moodBaseline } from '../mood';
-import { type Moment, parseColor, type VoiceReply } from '../voice';
+import { type EarlyReply, type Moment, parseColor, sentences, type VoiceReply } from '../voice';
 import type { Display } from './display';
 import { emojiForeground, Foreground, prepareForeground } from './particles/foreground';
 import { debugTurn } from './debug';
@@ -146,7 +146,7 @@ export function bindVoiceControl(display: Display): (message: string) => void {
   let turnRunning = false;
   // An emoji or picture the owner asked Anygoshi to become stays between turns.
   let held: { kind: string; key: string; form: Form } | undefined;
-  const formKey = (reply: VoiceReply, kind: string) => kind === 'image' ? `${reply.image_url ?? ''}|${reply.image_search ?? ''}` : reply.emoji ?? '';
+  const formKey = (reply: Partial<EarlyReply>, kind: string) => kind === 'image' ? `${reply.image_url ?? ''}|${reply.image_search ?? ''}` : reply.emoji ?? '';
 
   /** Shows on the mute button whether Anygoshi is listening. */
   function showMuted(): void {
@@ -157,24 +157,46 @@ export function bindVoiceControl(display: Display): (message: string) => void {
     microphone.title = label;
   }
 
-  async function speak(reply: VoiceReply): Promise<void> {
-    const moments = score(reply, held?.kind ?? 'body');
-    const uses = (form: string) => moments.some(moment => moment.form === form);
+  /**
+   * Speaks a reply that may still be being written. The speech, the picture and
+   * the emoji come first (`early`): the voice starts with the first sentence
+   * while the rest is made. The moments come with the whole reply (`full`),
+   * often after the voice started; the body catches up when they arrive.
+   */
+  async function speak(early: EarlyReply, full: Promise<VoiceReply | undefined>): Promise<void> {
+    const pieces = sentences(early.speech);
+    // Asked for in order; the main process started them as soon as the speech was known.
+    const voices = pieces.map(piece => window.anygoshi.synthesize(piece));
+    for (const voice of voices) voice.catch(() => undefined);
     if (!held && !display.showingBeing) display.showBeing();
-    // The picture already shown is reused, not searched again.
-    const same = (kind: string) => held?.kind === kind && held.key === formKey(reply, kind) ? held.form : undefined;
-    const [speech, picture] = await Promise.all([
-      window.anygoshi.synthesize(reply),
-      uses('image') ? same('image') ?? preparePicture(reply.image_url ?? '', reply.image_search ?? '') : undefined,
-    ]);
-    const emoji = same('emoji') ?? emojiForm(reply.emoji);
+    // The picture or emoji already shown is reused, not searched again.
+    const same = (kind: string) => held?.kind === kind && held.key === formKey(early, kind) ? held.form : undefined;
+    const emoji = same('emoji') ?? emojiForm(early.emoji);
+    // The picture loads while Anygoshi speaks; a moment that needs it waits for it.
+    let picture = same('image');
+    let pictureLoading = !picture && Boolean(early.image_url || early.image_search);
+    if (pictureLoading) {
+      void preparePicture(early.image_url, early.image_search).then(form => {
+        picture = form;
+        pictureLoading = false;
+      });
+    }
 
-    const { starts } = wordStarts(reply.speech);
+    let reply: VoiceReply | undefined;
+    let moments: Moment[] = [];
+    const startedAs = held?.kind ?? 'body';
+    const replied = full.then(whole => {
+      reply = whole;
+      moments = whole ? score(whole, startedAs) : [];
+    });
+
+    const { starts } = wordStarts(early.speech);
     let next = 0;
     let shape = held?.kind ?? 'body';
     let shown = held?.form;
     // When the particles became something else: a form needs time to gather and be recognized.
     let shapedAt = 0;
+    const formFor = (kind: string) => kind === 'image' ? picture ?? emoji : emoji ?? picture;
     function play(moment: Moment): void {
       display.perform(moment.posture, moment.gaze);
       if (moment.form !== shape) {
@@ -184,7 +206,7 @@ export function bindVoiceControl(display: Display): (message: string) => void {
           shown = undefined;
         } else {
           // A picture that failed falls back to the emoji, and the other way around.
-          const form = moment.form === 'image' ? picture ?? emoji : emoji ?? picture;
+          const form = formFor(moment.form);
           if (form && display.transformInto(form.form, form.label)) {
             shape = moment.form;
             shown = form;
@@ -193,7 +215,7 @@ export function bindVoiceControl(display: Display): (message: string) => void {
         }
       } else if (shape !== 'body') {
         // Another picture in the same form: change into it.
-        const form = moment.form === 'image' ? picture ?? emoji : emoji ?? picture;
+        const form = formFor(moment.form);
         if (form && form !== shown && display.transformInto(form.form, form.label)) {
           shown = form;
           shapedAt = performance.now();
@@ -205,33 +227,76 @@ export function bindVoiceControl(display: Display): (message: string) => void {
       if (shape === 'body') for (const animation of moment.animations ?? []) display.animate(animation);
     }
 
+    /**
+     * Plays the moments due by `progress`. When the score arrives late, the
+     * moments already past only let go of what they let go of and keep the
+     * shapes they hold; the latest one plays in full.
+     */
+    function catchUp(progress: number): void {
+      const due: Moment[] = [];
+      while (next < moments.length && (starts[moments[next].at_word] ?? 1) <= progress) {
+        const moment = moments[next];
+        // A form that just appeared stays until it can be seen; the next moment waits for it.
+        if (shape !== 'body' && moment.form !== shape && performance.now() - shapedAt < minFormMs) break;
+        if (moment.form === 'image' && pictureLoading) break;
+        due.push(moment);
+        next++;
+      }
+      due.forEach((moment, index) => {
+        if (index === due.length - 1) return play(moment);
+        if (Array.isArray(moment.release) && moment.release.length) display.release(moment.release.map(String));
+        if (shape === 'body') for (const animation of moment.animations ?? []) if (animation.hold) display.animate(animation);
+      });
+    }
+
     // A color the owner asked for arrives as Anygoshi starts answering.
-    const color = parseColor(reply.color);
+    const color = parseColor(early.color);
     if (color) {
       setParticleColor(color, performance.now() / 1000);
       debugTurn({ color });
     }
-    const reveal = text.reveal(reply.speech);
+    // Where each sentence starts in the speech, in the same measure as the words.
+    let words = 0;
+    const from = pieces.map(piece => {
+      const start = starts[words] ?? 1;
+      words += piece.split(/\s+/).filter(Boolean).length;
+      return start;
+    });
+    const reveal = text.reveal(early.speech);
+    const first = await voices[0];
     display.setActivity('speaking');
     device.classList.add('speaking');
     try {
-      await playSpeech(speech, (level, progress) => {
-        while (next < moments.length && (starts[moments[next].at_word] ?? 1) <= progress) {
-          // A form that just appeared stays until it can be seen; the next moment waits for it.
-          if (shape !== 'body' && moments[next].form !== shape && performance.now() - shapedAt < minFormMs) break;
-          play(moments[next++]);
-        }
-        display.setSpeech(level);
-        reveal(progress);
-      });
+      for (let index = 0; index < pieces.length; index++) {
+        const bytes = index === 0 ? first : await voices[index];
+        const start = from[index];
+        const end = from[index + 1] ?? 1;
+        await playSpeech(bytes, (level, local) => {
+          const progress = start + (end - start) * local;
+          catchUp(progress);
+          display.setSpeech(level);
+          reveal(progress);
+        });
+      }
     } finally {
       device.classList.remove('speaking');
       display.setActivity('idle');
-      // A form the owner asked for stays; one shown along the way returns to the body.
-      held = shape !== 'body' && shown && reply.keep_form ? { kind: shape, key: formKey(reply, shape), form: shown } : undefined;
-      if (shape !== 'body' && !held) display.showBeing();
-      if (reply.after) display.perform(reply.after);
     }
+    // The voice can end before the moments are written: they still play, at the end.
+    await replied;
+    while (next < moments.length) {
+      catchUp(1);
+      if (next < moments.length) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    // A form the owner asked for stays; one shown along the way returns to the body once it was seen.
+    const whole = reply as VoiceReply | undefined;
+    held = shape !== 'body' && shown && whole?.keep_form ? { kind: shape, key: formKey(early, shape), form: shown } : undefined;
+    if (shape !== 'body' && !held) {
+      const left = minFormMs - (performance.now() - shapedAt);
+      if (left > 0) await new Promise(resolve => setTimeout(resolve, left));
+      display.showBeing();
+    }
+    if (whole?.after) display.perform(whole.after);
     text.close(3);
   }
 
@@ -252,6 +317,10 @@ export function bindVoiceControl(display: Display): (message: string) => void {
     if (!turnRunning) announceNext();
   });
 
+  // The early part of the reply being written, for the turn waiting for it.
+  let onEarly: ((early: EarlyReply) => void) | undefined;
+  window.anygoshi.onEarly(early => onEarly?.(early));
+
   async function runTurn(ask: () => ReturnType<typeof window.anygoshi.converse>): Promise<void> {
     if (turnRunning) return;
     turnRunning = true;
@@ -261,25 +330,39 @@ export function bindVoiceControl(display: Display): (message: string) => void {
       display.hear(undefined);
       text.say('pensando…');
       display.setActivity('thinking');
-      let result: Awaited<ReturnType<typeof window.anygoshi.converse>>;
-      try {
-        result = await ask();
-      } finally {
-        display.setActivity('idle');
-      }
-      const { transcript, reply, mood, notice } = result;
-      if (mood) display.setMood(mood);
-      debugTurn({ change: reply?.mood, timing: result.timing, picture: reply?.moments.some(moment => moment.form === 'image') ? 'buscando…' : 'nenhuma' });
-      if (reply) {
-        await speak(reply);
+      const early = new Promise<EarlyReply>(resolve => { onEarly = resolve; });
+      const outcome = ask().then(result => ({ result }), (error: unknown) => ({ error }));
+      // Speaking starts as soon as the speech is known, before the reply is whole.
+      const first = await Promise.race([early, outcome.then(() => undefined)]);
+      onEarly = undefined;
+      const full = outcome.then(done => 'result' in done ? done.result.reply : undefined);
+      const speaking = first ? speak(first, full) : undefined;
+
+      const done = await outcome;
+      if ('error' in done) {
+        if (!speaking) throw done.error;
+        console.warn('A resposta falhou depois de começar a falar.', done.error);
       } else {
-        // A turn that failed leaves the body where it is: only "new conversation" resets it.
-        notify(notice ?? `Ouvi: ${transcript}`);
+        const { transcript, reply, mood, notice } = done.result;
+        if (mood) display.setMood(mood);
+        debugTurn({ change: reply?.mood, timing: done.result.timing, picture: reply?.moments.some(moment => moment.form === 'image') ? 'buscando…' : 'nenhuma' });
+        if (!speaking) {
+          if (reply) {
+            await speak(reply, Promise.resolve(reply));
+          } else {
+            // A turn that failed leaves the body where it is: only "new conversation" resets it.
+            display.setActivity('idle');
+            notify(notice ?? `Ouvi: ${transcript}`);
+          }
+        }
       }
+      if (speaking) await speaking;
     } catch (error) {
+      display.setActivity('idle');
       notify('Não foi possível processar a fala.');
       console.warn('Falha no turno de voz.', error);
     } finally {
+      onEarly = undefined;
       turnRunning = false;
       reset.disabled = false;
       listener.release();
@@ -358,6 +441,11 @@ export function bindVoiceControl(display: Display): (message: string) => void {
 
   showMuted();
   void listen();
+  // With DEBUG=1 and ANYGOSHI_TEST_QUESTIONS, a turn can be started from the
+  // console without speaking: the main process answers the next test question.
+  void window.anygoshi.debugMode().then(debug => {
+    if (debug) Object.assign(window, { anygoshiTurn: () => turn(new ArrayBuffer(0)) });
+  });
 
   reset.addEventListener('click', async () => {
     await window.anygoshi.resetConversation();

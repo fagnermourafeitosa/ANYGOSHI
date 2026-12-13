@@ -1,7 +1,7 @@
 // Contract between the main process and the renderer. The preload script exposes
 // `AnygoshiBridge` as `window.anygoshi`; the main process handles each channel.
 import type { PortraitFrameId } from './portrait-frames';
-import type { VoiceReply, VoiceTurn } from './voice';
+import type { EarlyReply, VoiceTurn } from './voice';
 
 export const channels = {
   sceneReady: 'scene:ready',
@@ -17,6 +17,7 @@ export const channels = {
   devProgress: 'dev:progress',
   devJob: 'dev:job',
   announce: 'voice:announce',
+  early: 'voice:early',
 } as const;
 
 export interface AnygoshiBridge {
@@ -38,8 +39,10 @@ export interface AnygoshiBridge {
   announce(note: string): Promise<VoiceTurn>;
   /** Called on each tool dev mode uses while it prepares a reply. */
   onDevProgress(listener: (tool: string, detail: string) => void): void;
-  /** Renders the reply's speech as WAV bytes. */
-  synthesize(reply: VoiceReply): Promise<Uint8Array<ArrayBuffer>>;
+  /** Called while a reply is still being written, once its speech and picture are known. */
+  onEarly(listener: (early: EarlyReply) => void): void;
+  /** Renders a piece of speech as WAV bytes; one already started for this turn is reused. */
+  synthesize(text: string): Promise<Uint8Array<ArrayBuffer>>;
   /** Downloads the picture for a URL (image, Wikipedia article or any page) or, failing that, for a search; undefined if nothing usable. */
   fetchImage(url: string, search: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; source: string } | undefined>;
   /** Whether the app was started with DEBUG=1, to show the debug panel. */

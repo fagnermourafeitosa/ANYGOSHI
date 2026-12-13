@@ -11,6 +11,7 @@ import { createDevTools } from './dev-tools';
 import { createConversation, createSelf, MissingKeyError } from './reply';
 import { createSegmenter } from './segmenter';
 import { stopVoice, synthesize, warmUpVoice } from './tts';
+import { createPrefetch } from './prefetch';
 import { inputSize } from './segmentation';
 import type { VoiceTurn } from './voice';
 import { describeMood, moodNames } from './mood';
@@ -107,7 +108,14 @@ function openDisplay(): void {
   // these, in order, instead of what the microphone heard.
   const testQuestions = process.env.ANYGOSHI_TEST_QUESTIONS?.split('|') ?? [];
 
+  // The voice and picture of the reply being written, started before it is done.
+  const prefetch = createPrefetch(
+    text => synthesize(text, 'natural', voice.signal),
+    (url, search) => fetchImage(url, search, voice.signal),
+  );
+
   async function converse(audio: unknown, dev: unknown, before: unknown): Promise<VoiceTurn> {
+    prefetch.clear();
     const heard = Date.now();
     const transcript = testQuestions.shift() ?? await transcribe(audio, voice.signal);
     const hearMs = Date.now() - heard;
@@ -115,13 +123,19 @@ function openDisplay(): void {
     try {
       const started = Date.now();
       const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
-      const { reply, mood } = await (dev === true ? devConversation : conversation).reply(transcript, voice.signal, doing);
+      let earlyMs: number | undefined;
+      const { reply, mood } = await (dev === true ? devConversation : conversation).reply(transcript, voice.signal, doing, early => {
+        earlyMs = Date.now() - started;
+        prefetch.startSpeech(early.speech);
+        if (early.image_url || early.image_search) prefetch.startPicture(early.image_url, early.image_search);
+        if (!window.isDestroyed()) window.webContents.send(channels.early, early);
+      });
       const thinkMs = Date.now() - started;
       // For tuning the prompt: ANYGOSHI_LOG_REPLIES=1 prints every reply with its time.
       if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: thinkMs, reply }, null, 1));
       if (debug) {
         const change = moodNames.filter(name => reply.mood[name]).map(name => `${name} ${signed(reply.mood[name])}`).join(' ');
-        console.log(`[turno] ouvi "${transcript}" · transcrição ${seconds(hearMs)} · claude ${seconds(thinkMs)}`);
+        console.log(`[turno] ouvi "${transcript}" · transcrição ${seconds(hearMs)} · fala pronta ${earlyMs === undefined ? '—' : seconds(earlyMs)} · claude ${seconds(thinkMs)}`);
         console.log(`        humor Δ ${change || 'nenhum'}${reply.mood.why ? ` (${reply.mood.why})` : ''} → agora: ${describeMood(mood)}`);
         console.log(`        formas ${reply.moments.map(moment => moment.form).join(',')}${reply.keep_form ? ' (fica)' : ''}${reply.moments.some(moment => moment.animations.some(a => a.hold)) ? ' · forma presa' : ''}${reply.color ? ` · cor ${reply.color}` : ''}${reply.image_url || reply.image_search ? ` · imagem "${reply.image_search}" ${reply.image_url}` : ''}`);
       }
@@ -154,7 +168,7 @@ function openDisplay(): void {
     }
   });
   ipc.handle(channels.image, async (_, url, search) => {
-    const picture = await fetchImage(url, search, voice.signal);
+    const picture = await prefetch.picture(String(url ?? ''), String(search ?? ''));
     if (debug) console.log(`[imagem] ${picture ? `de ${picture.source}` : 'nenhuma achada'}`);
     return picture;
   });
@@ -164,7 +178,7 @@ function openDisplay(): void {
     devConversation.reset();
     self.mood.reset();
   });
-  ipc.handle(channels.synthesize, (_, text) => synthesize(text, 'natural', voice.signal));
+  ipc.handle(channels.synthesize, (_, text) => prefetch.speech(String(text ?? '')));
 
   window.loadFile(join(__dirname, 'renderer', 'index.html')).catch((error: unknown) => {
     console.error('Falha ao carregar a tela.', error);

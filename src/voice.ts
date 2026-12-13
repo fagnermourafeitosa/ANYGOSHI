@@ -102,6 +102,34 @@ export interface VoiceReply {
   color: string;
 }
 
+/** The part of a reply written before the moments: enough to start the voice and the picture. */
+export interface EarlyReply {
+  speech: string;
+  emoji: string;
+  image_url: string;
+  image_search: string;
+  color: string;
+}
+
+// A sentence shorter than this many words joins the next one, so each piece
+// of speech has room for its intonation.
+const shortestSentence = 4;
+
+/**
+ * The speech cut into sentences, to synthesize one by one: the first can play
+ * while the rest is still being made. Joined with spaces, they give the speech back.
+ */
+export function sentences(speech: string): string[] {
+  const pieces = speech.trim().split(/(?<=[.!?…])\s+/).filter(Boolean);
+  const joined: string[] = [];
+  for (const piece of pieces) {
+    const last = joined.length - 1;
+    if (last >= 0 && joined[last].split(/\s+/).length < shortestSentence) joined[last] += ` ${piece}`;
+    else joined.push(piece);
+  }
+  return joined;
+}
+
 /** A #rrggbb color, lowercase, or undefined when the value is not one. */
 export function parseColor(value: unknown): string | undefined {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value.trim()) ? value.trim().toLowerCase() : undefined;

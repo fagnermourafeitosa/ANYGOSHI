@@ -20,7 +20,7 @@ import instructions from './prompt.md';
 import devInstructions from './dev-prompt.md';
 import { devTools } from './dev-tools';
 import { type Mood, MoodState, moodNames } from './mood';
-import { defaultColor, forms, gazes, parseColor, postureRanges, VoiceReply } from './voice';
+import { defaultColor, type EarlyReply, forms, gazes, parseColor, postureRanges, VoiceReply } from './voice';
 
 const model = 'claude-sonnet-5-5';
 // Store the key with: security add-generic-password -U -s anygoshi -a anthropic -w
@@ -66,6 +66,11 @@ const moodChange = z.object({
 const replySchema = z.object({
   mood: moodChange,
   speech: z.string().describe('What Anygoshi says out loud, in Brazilian Portuguese.'),
+  // Before the moments, so the voice and the picture can start while the moments are written.
+  emoji: z.string().describe('One emoji for the emoji form, or the fallback for the image form. Empty if none.'),
+  image_url: z.string().describe('For the image form: a page or image URL you are sure exists, best a Wikipedia article. Empty when unsure or not needed.'),
+  image_search: z.string().describe('For the image form: 2 to 5 English words naming the subject, to search open image collections. Empty otherwise.'),
+  color: z.string().describe('New body color as #rrggbb, only when the owner asks for a color. Empty keeps the current one.'),
   moments: z.array(z.object({
     intent: z.string().describe('Written first: what you feel here and how a person or animal would show it with the body, in one short sentence.'),
     at_word: z.number().int().describe('Index of the word in speech where this moment starts, counting from 0, splitting on spaces.'),
@@ -77,17 +82,35 @@ const replySchema = z.object({
   })).describe('The performance while speaking, in order; the first starts at word 0.'),
   after: posture.describe('The posture held after speaking.'),
   keep_form: z.boolean().describe('True when the owner asked you to become the emoji or image and stay that way: you end the reply as it and stay until they ask to go back. False otherwise.'),
-  emoji: z.string().describe('One emoji for the emoji form, or the fallback for the image form. Empty if none.'),
-  image_url: z.string().describe('For the image form: a page or image URL you are sure exists, best a Wikipedia article. Empty when unsure or not needed.'),
-  image_search: z.string().describe('For the image form: 2 to 5 English words naming the subject, to search open image collections. Empty otherwise.'),
-  color: z.string().describe('New body color as #rrggbb, only when the owner asks for a color. Empty keeps the current one.'),
 });
 
 const clock = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeStyle: 'short' });
 
+/**
+ * The early part of a reply from the JSON streamed so far, once the moments
+ * have started (every field before them is then complete), or undefined.
+ */
+export function earlyReply(snapshot: string): EarlyReply | undefined {
+  if (!/"moments"\s*:/.test(snapshot)) return undefined;
+  const field = (name: string) => {
+    const match = new RegExp(`"${name}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(snapshot);
+    try {
+      return match ? JSON.parse(`"${match[1]}"`) as string : '';
+    } catch {
+      return '';
+    }
+  };
+  const speech = field('speech');
+  return speech ? { speech, emoji: field('emoji'), image_url: field('image_url'), image_search: field('image_search'), color: field('color') } : undefined;
+}
+
 export interface Conversation {
-  /** `before`: what Anygoshi was doing on its own when the owner spoke, if anything. */
-  reply(transcript: string, signal: AbortSignal, before?: string): Promise<{ reply: VoiceReply; mood: Mood }>;
+  /**
+   * `before`: what Anygoshi was doing on its own when the owner spoke, if anything.
+   * `onEarly`: called once, while the reply is still being written, as soon as
+   * the speech and the picture are known.
+   */
+  reply(transcript: string, signal: AbortSignal, before?: string, onEarly?: (early: EarlyReply) => void): Promise<{ reply: VoiceReply; mood: Mood }>;
   /** Forgets everything said so far. */
   reset(): void;
 }
@@ -127,7 +150,7 @@ export function createConversation(self: Self, dev?: DevMode): Conversation {
   const system = dev ? `${instructions}\n\n${devInstructions}` : instructions;
 
   return {
-    async reply(transcript, signal, before) {
+    async reply(transcript, signal, before, onEarly) {
       client ??= new Anthropic({ apiKey: await apiKey() });
       const { mood, color } = self;
       const turn: Anthropic.Beta.BetaMessageParam = {
@@ -140,7 +163,8 @@ export function createConversation(self: Self, dev?: DevMode): Conversation {
       let wrote = false;
       for (let round = 0; ; round++) {
         const answerNow = round >= maxToolRounds || wrote;
-        const response = await client.beta.messages.parse({
+        // Streamed, so the voice and the picture can start before the moments are written.
+        const stream = client.beta.messages.stream({
           model,
           max_tokens: dev ? 16_000 : 8_000,
           betas: ['server-side-fallback-2026-07-01'],
@@ -152,6 +176,15 @@ export function createConversation(self: Self, dev?: DevMode): Conversation {
           cache_control: { type: 'ephemeral' },
           output_config: { effort: dev ? 'medium' : 'low', format: betaZodOutputFormat(replySchema) },
         }, { signal });
+        let told = false;
+        stream.on('text', (_, snapshot) => {
+          if (told || !onEarly) return;
+          const early = earlyReply(snapshot);
+          if (!early) return;
+          told = true;
+          onEarly(early);
+        });
+        const response = await stream.finalMessage();
 
         if (response.stop_reason === 'refusal') throw new Error('O Claude recusou responder.');
         exchange.push({ role: 'assistant', content: response.content });
