@@ -6,7 +6,9 @@ import { fetchImage } from './image-fetch';
 import { channels } from './ipc';
 import { transcribe } from './native-voice';
 import { portraitFiles, PortraitFrameId } from './portrait-frames';
-import { createConversation, MissingKeyError } from './reply';
+import { createDevJobs } from './dev-jobs';
+import { createDevTools } from './dev-tools';
+import { createConversation, createSelf, MissingKeyError } from './reply';
 import { createSegmenter } from './segmenter';
 import { stopVoice, synthesize, warmUpVoice } from './tts';
 import { inputSize } from './segmentation';
@@ -78,20 +80,41 @@ function openDisplay(): void {
   // Cancels transcription, replies and speech still running when the window goes away.
   const voice = new AbortController();
   window.on('closed', () => voice.abort());
-  const conversation = createConversation();
+  // Two separate conversations of the same creature: normal mode has no tools;
+  // dev mode has the local tools to read its own code and propose specs.
+  const self = createSelf();
+  const conversation = createConversation(self);
+  // When a spec handed to Claude Code is done, Anygoshi is told and tells the owner.
+  const jobs = createDevJobs(app.getAppPath(), result => {
+    if (debug) console.log(`[dev] ${result.ok ? 'implementado' : 'falhou'} ${result.spec} → ${result.branch} (${result.worktree})`);
+    const note = result.ok
+      ? `The Claude Code session finished implementing ${result.spec}. It is committed on branch ${result.branch}, in the folder ${result.worktree}, for the developer to review. Its summary: ${result.summary}`
+      : `The Claude Code session implementing ${result.spec} did not finish. Branch ${result.branch}, folder ${result.worktree}. What happened: ${result.summary}`;
+    if (!window.isDestroyed()) window.webContents.send(channels.devJob, note);
+  });
+  const runTool = createDevTools(app.getAppPath(), jobs);
+  const devConversation = createConversation(self, {
+    runTool,
+    onTool(name, input) {
+      const { path, pattern } = (input ?? {}) as { path?: unknown; pattern?: unknown };
+      const detail = typeof pattern === 'string' ? pattern : typeof path === 'string' ? path : '';
+      if (debug) console.log(`[dev] ${name} ${detail}`);
+      if (!window.isDestroyed()) window.webContents.send(channels.devProgress, name, detail);
+    },
+  });
 
   // For tuning the prompt without speaking: ANYGOSHI_TEST_QUESTIONS="first|second" answers
   // these, in order, instead of what the microphone heard.
   const testQuestions = process.env.ANYGOSHI_TEST_QUESTIONS?.split('|') ?? [];
 
-  async function converse(audio: unknown): Promise<VoiceTurn> {
+  async function converse(audio: unknown, dev: unknown): Promise<VoiceTurn> {
     const heard = Date.now();
     const transcript = testQuestions.shift() ?? await transcribe(audio, voice.signal);
     const hearMs = Date.now() - heard;
     if (!transcript) return { transcript, notice: 'Não entendi a fala. Tente de novo.' };
     try {
       const started = Date.now();
-      const { reply, mood } = await conversation.reply(transcript, voice.signal);
+      const { reply, mood } = await (dev === true ? devConversation : conversation).reply(transcript, voice.signal);
       const thinkMs = Date.now() - started;
       // For tuning the prompt: ANYGOSHI_LOG_REPLIES=1 prints every reply with its time.
       if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: thinkMs, reply }, null, 1));
@@ -117,14 +140,29 @@ function openDisplay(): void {
     process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone'));
   ipc.handle(channels.camera, () =>
     process.platform !== 'darwin' || systemPreferences.askForMediaAccess('camera'));
-  ipc.handle(channels.turn, (_, audio) => converse(audio));
+  ipc.handle(channels.turn, (_, audio, dev) => converse(audio, dev));
+  // A note from the app itself (a finished job), answered in dev mode and spoken.
+  ipc.handle(channels.announce, async (_, note): Promise<VoiceTurn> => {
+    const transcript = `[note from the app, not the owner's words] ${String(note)}\nTell the owner in a few words, then wait for them.`;
+    try {
+      const { reply, mood } = await devConversation.reply(transcript, voice.signal);
+      return { transcript: '', reply, mood };
+    } catch (error) {
+      console.error('Falha ao avisar o fim do trabalho.', error);
+      return { transcript: '', notice: 'Terminei de implementar. Veja a branch.' };
+    }
+  });
   ipc.handle(channels.image, async (_, url, search) => {
     const picture = await fetchImage(url, search, voice.signal);
     if (debug) console.log(`[imagem] ${picture ? `de ${picture.source}` : 'nenhuma achada'}`);
     return picture;
   });
   ipc.handle(channels.debug, () => debug);
-  ipc.handle(channels.reset, () => conversation.reset());
+  ipc.handle(channels.reset, () => {
+    conversation.reset();
+    devConversation.reset();
+    self.mood.reset();
+  });
   ipc.handle(channels.synthesize, (_, text) => synthesize(text, 'natural', voice.signal));
 
   window.loadFile(join(__dirname, 'renderer', 'index.html')).catch((error: unknown) => {

@@ -42,7 +42,7 @@ export interface SeenFace {
 /** Neutral posture. Its meaning, value by value, is in the prompt. */
 const rest: Posture = {
   size: 1, energy: 0.25, stretch: 1, glow: 0.6, spin: 0.22, pulses: 3, bounce: 0, tilt: 0,
-  eyeOpen: 1, eyeSize: 1, eyeSmile: 0, eyeSlant: 0, asymmetry: 0,
+  eyeOpen: 1, eyeSize: 1, eyeSmile: 0, eyeSlant: 0, asymmetry: 0, x: 0, y: 0,
 };
 
 /** Directed gazes, in the same units as looking at the pointer (-1 to 1). */
@@ -250,6 +250,11 @@ export class Being {
   }
 
   /** Stops every animation, as when the body turns into something else. */
+  /** Lets go of held animations by name; "*" means all. */
+  releaseAnimations(names: string[]): void {
+    this.animations.release(names);
+  }
+
   stopAnimations(): void {
     this.animations.stop();
     this.freeUntil.fill(0);
@@ -449,7 +454,8 @@ export class Being {
     const quickness = 1 - 0.25 * excited;
 
     // Finishing a gesture, it looks at the person to see how it landed.
-    const animating = this.animations.active;
+    // Held shapes are not gestures: the eyes go on darting and glancing over them.
+    const animating = this.animations.gesturing;
     if (this.wasAnimating && !animating && this.activity === 'speaking') this.contactUntil = this.time + 1 + Math.random() * 0.4;
     this.wasAnimating = animating;
     // Looking away while speaking, it keeps coming back to the person's eyes.
@@ -581,8 +587,11 @@ export class Being {
     const radiusX = Math.min(112, radius / Math.sqrt(stretch));
     const radiusY = Math.min(112, radius * Math.sqrt(stretch));
     const hop = Math.abs(Math.sin(t * 5.2)) * p.bounce * 16;
-    const centerX = this.width / 2 + this.headX * 4 + motion.x + lean.x * 5 + sway * 3;
-    const centerY = this.height / 2 + 6 - breath * 1.5 - hop + this.headY * 3 + beat * 5 + motion.y
+    // Where Claude placed the body: it stays there, as far as the screen's edge allows.
+    const placeX = p.x * Math.max(0, this.width / 2 - radiusX - 6);
+    const placeY = p.y * Math.max(0, this.height / 2 - radiusY - 6);
+    const centerX = this.width / 2 + placeX + this.headX * 4 + motion.x + lean.x * 5 + sway * 3;
+    const centerY = this.height / 2 + placeY + 6 - breath * 1.5 - hop + this.headY * 3 + beat * 5 + motion.y
       + lean.y * 3 + leanIn * 3 + nod * 4 - perk * 3;
     const tilt = p.tilt * 1.8 + motion.roll + Math.sin(t * 0.5) * 0.06 * p.energy + this.voice * Math.sin(t * 2.1) * 0.05
       + lean.roll * 0.12 + talk * Math.sin(t * 1.3) * 0.05;

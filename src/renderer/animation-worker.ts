@@ -2,6 +2,10 @@
 // code only gets numbers in and gives numbers back: this worker has no DOM, and
 // the network APIs are removed before any of it is compiled. Code that throws or
 // runs too long is dropped; the page restarts the worker if it stops answering.
+//
+// An animation with `hold` does not end: it rises, then stays at full strength
+// with its progress frozen at the end pose, until a moment releases it, a new
+// one takes its name, a third one is held, or the body changes form or resets.
 import { createNoise3D } from 'simplex-noise';
 import { exampleAnimations } from '../animations';
 import type { Animation } from '../voice';
@@ -36,7 +40,15 @@ interface Context {
 }
 interface Running extends Compiled {
   name: string; strength: number; dx: number; dy: number; duration: number; start: number; strikes: number; first: boolean;
+  hold: boolean;
+  /** When a held animation was let go; it fades out from there. */
+  releasedAt?: number;
 }
+
+// At most this many held at once; holding another lets go of the oldest.
+const maxHeld = 2;
+// A released animation fades out in this long.
+const releaseSeconds = 0.5;
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const smoothstep = (low: number, high: number, value: number) => {
@@ -47,6 +59,22 @@ function envelope(elapsed: number, duration: number): number {
   const attack = Math.min(0.3, duration * 0.3);
   const release = Math.min(0.5, duration * 0.35);
   return smoothstep(0, attack, elapsed) * (1 - smoothstep(duration - release, duration, elapsed));
+}
+
+/** A held animation: rises like any other, stays at 1, and falls once released. */
+function heldEnvelope(animation: Running, time: number): number {
+  const elapsed = time - animation.start;
+  const rise = smoothstep(0, Math.min(0.3, animation.duration * 0.3), elapsed);
+  if (animation.releasedAt === undefined) return rise;
+  return rise * (1 - smoothstep(0, releaseSeconds, time - animation.releasedAt));
+}
+
+/** Lets go of held animations by name; "*" lets go of all of them. */
+function release(names: string[], time: number): void {
+  const all = names.includes('*');
+  for (const animation of running) {
+    if (animation.hold && animation.releasedAt === undefined && (all || names.includes(animation.name))) animation.releasedAt = time;
+  }
 }
 
 function compilePart<T>(code: string, first: string): T | undefined {
@@ -95,7 +123,15 @@ function start(animation: Animation, time: number): void {
     return;
   }
   const angle = (Number(animation.direction) || 0) * Math.PI / 180;
+  const hold = animation.hold === true;
+  if (hold) {
+    // A held name is unique, and only the newest two stay held.
+    release([name], time);
+    const held = running.filter(other => other.hold && other.releasedAt === undefined);
+    if (held.length >= maxHeld) held[0].releasedAt = time;
+  }
   running.push({
+    hold,
     ...code,
     name,
     strength: clamp(Number(animation.strength) || 0, -1, 1),
@@ -121,9 +157,11 @@ function frame(time: number, points: Float32Array): void {
 
   running = running.filter(animation => {
     const elapsed = time - animation.start;
-    if (elapsed >= animation.duration) return false;
+    if (animation.hold ? animation.releasedAt !== undefined && time - animation.releasedAt >= releaseSeconds : elapsed >= animation.duration) return false;
     const c: Context = {
-      t: elapsed, k: elapsed / animation.duration, env: envelope(elapsed, animation.duration),
+      t: elapsed,
+      k: Math.min(1, elapsed / animation.duration),
+      env: animation.hold ? heldEnvelope(animation, time) : envelope(elapsed, animation.duration),
       strength: animation.strength, dx: animation.dx, dy: animation.dy,
       node: -1, isEye: false, rand: 0, first: animation.first,
     };
@@ -173,12 +211,14 @@ function frame(time: number, points: Float32Array): void {
     eyeLeft: sane(motion.eyeLeft, 0, 1, 1), eyeRight: sane(motion.eyeRight, 0, 1, 1),
     ring: sane(motion.ring, 0, 1, 0), ringTilt: sane(motion.ringTilt, -360, 360, 15),
   };
-  send({ type: 'frame', offsets, body, sparks, active: running.length, started }, [offsets.buffer]);
+  const gestures = running.filter(animation => !animation.hold).length;
+  send({ type: 'frame', offsets, body, sparks, active: running.length, gestures, started }, [offsets.buffer]);
 }
 
 self.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data;
   if (message.type === 'start') start(message.animation, message.time);
+  else if (message.type === 'release') release(message.names, message.time);
   else if (message.type === 'stop') running = [];
   else if (message.type === 'reset') {
     running = [];

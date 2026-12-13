@@ -14,6 +14,9 @@ export const channels = {
   reset: 'voice:reset',
   image: 'image:fetch',
   debug: 'app:debug',
+  devProgress: 'dev:progress',
+  devJob: 'dev:job',
+  announce: 'voice:announce',
 } as const;
 
 export interface AnygoshiBridge {
@@ -26,8 +29,14 @@ export interface AnygoshiBridge {
   requestMicrophone(): Promise<boolean>;
   /** Asks macOS for the camera, used only to find where the person's face is. */
   requestCamera(): Promise<boolean>;
-  /** Transcribes a 16 kHz mono WAV and asks Claude for a reply. */
-  converse(wav: ArrayBuffer): Promise<VoiceTurn>;
+  /** Transcribes a 16 kHz mono WAV and asks Claude for a reply, in dev mode when `dev`. */
+  converse(wav: ArrayBuffer, dev: boolean): Promise<VoiceTurn>;
+  /** Called when a spec handed to Claude Code is done, with a note for Anygoshi. */
+  onDevJob(listener: (note: string) => void): void;
+  /** Has Anygoshi answer a note from the app (in dev mode), to be spoken. */
+  announce(note: string): Promise<VoiceTurn>;
+  /** Called on each tool dev mode uses while it prepares a reply. */
+  onDevProgress(listener: (tool: string, detail: string) => void): void;
   /** Renders the reply's speech as WAV bytes. */
   synthesize(reply: VoiceReply): Promise<Uint8Array<ArrayBuffer>>;
   /** Downloads the picture for a URL (image, Wikipedia article or any page) or, failing that, for a search; undefined if nothing usable. */

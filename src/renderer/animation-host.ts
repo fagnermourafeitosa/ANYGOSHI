@@ -13,6 +13,8 @@ export class AnimationHost {
   private started = 0;
   /** True while any animation runs, so the body can skip the round trip when idle. */
   active = false;
+  /** True while a gesture runs: an animation that is not held. */
+  gesturing = false;
   offsets?: Float32Array;
   body: BodyMotion = { ...restingMotion };
   /** Sparks asked for since the last read: [amount, direction]. */
@@ -25,8 +27,14 @@ export class AnimationHost {
   /** Starts an animation now. Several run at once and add up. */
   start(animation: Animation): void {
     this.active = true;
+    if (!animation.hold) this.gesturing = true;
     this.started++;
     this.post({ type: 'start', animation, time: this.clock });
+  }
+
+  /** Lets go of held animations by name; "*" means all. */
+  release(names: string[]): void {
+    if (names.length && this.active) this.post({ type: 'release', names, time: this.clock });
   }
 
   stop(): void {
@@ -60,6 +68,7 @@ export class AnimationHost {
 
   private settle(): void {
     this.active = false;
+    this.gesturing = false;
     this.waitingSince = undefined;
     this.offsets = undefined;
     this.body = { ...restingMotion };
@@ -79,6 +88,7 @@ export class AnimationHost {
       this.offsets = message.offsets;
       this.body = message.body;
       this.sparks.push(...message.sparks);
+      this.gesturing = message.gestures > 0;
       if (!message.active && message.started === this.started) this.settle();
     };
     this.worker.onerror = event => console.warn('Falha no worker de animação.', event.message);

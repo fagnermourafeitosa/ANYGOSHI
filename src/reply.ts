@@ -16,7 +16,10 @@ import { z } from 'zod';
 // animation code that moves it. Its example animations are also what the body
 // runs when Claude calls one by name (see animations.ts).
 import instructions from './prompt.md';
-import { Mood, MoodState, moodNames } from './mood';
+// Dev mode only: what it can do there. Never part of the normal conversation.
+import devInstructions from './dev-prompt.md';
+import { devTools } from './dev-tools';
+import { type Mood, MoodState, moodNames } from './mood';
 import { defaultColor, forms, gazes, parseColor, postureRanges, VoiceReply } from './voice';
 
 const model = 'claude-sonnet-5-5';
@@ -52,6 +55,7 @@ const animation = z.object({
   duration: z.number().describe('Seconds, 0.2 to 8: as long as the gesture or feeling lasts. The voice speaks about 2.5 words per second.'),
   point: z.string().describe('Body of the per-point function (p, c, noise). Empty if unused.'),
   body: z.string().describe('Body of the per-frame function (b, c, noise). Empty if unused.'),
+  hold: z.boolean().describe('True when this is what the owner asked your body to become: it stays at its end pose until released. False for your own gestures.'),
 });
 
 const moodChange = z.object({
@@ -68,6 +72,7 @@ const replySchema = z.object({
     posture,
     gaze: z.enum(gazes),
     form: z.enum(forms),
+    release: z.array(z.string()).describe('Names of held animations to let go at this moment; "*" lets go of all. Usually empty.'),
     animations: z.array(animation),
   })).describe('The performance while speaking, in order; the first starts at word 0.'),
   after: posture.describe('The posture held after speaking.'),
@@ -85,44 +90,93 @@ export interface Conversation {
   reset(): void;
 }
 
-export function createConversation(): Conversation {
+/**
+ * What both modes share, because it is the same creature: its mood and its color.
+ * The color lasts across conversations: it is the owner's choice, not something said.
+ */
+export interface Self {
+  mood: MoodState;
+  color: string;
+}
+
+export function createSelf(): Self {
+  return { mood: new MoodState(), color: defaultColor };
+}
+
+/** Dev mode's local tools (see dev-tools.ts) and a callback for each call, to show progress. */
+export interface DevMode {
+  runTool(name: string, input: unknown, ownerWords: string): Promise<{ text: string; isError: boolean; wrote: boolean }>;
+  onTool(name: string, input: unknown): void;
+}
+
+// A turn in dev mode may look things up a few times before answering; on the
+// last round the tools are switched off, so it answers with what it found.
+const maxToolRounds = 6;
+
+/**
+ * A conversation. Normal mode has no tools. Dev mode is another conversation, with
+ * its own history and its own system prompt (the normal one plus dev-prompt.md),
+ * and the local tools: Claude may call them several times before its reply.
+ */
+export function createConversation(self: Self, dev?: DevMode): Conversation {
   // Created on first use, so the app opens even before a key is stored.
   let client: Anthropic | undefined;
   const history: Anthropic.Beta.BetaMessageParam[] = [];
-  const mood = new MoodState();
-  // The color lasts across conversations: it is the owner's choice, not something said.
-  let color = defaultColor;
+  const system = dev ? `${instructions}\n\n${devInstructions}` : instructions;
 
   return {
     async reply(transcript, signal) {
       client ??= new Anthropic({ apiKey: await apiKey() });
+      const { mood, color } = self;
       const turn: Anthropic.Beta.BetaMessageParam = {
         role: 'user',
         content: `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ', your original gold' : ''}]\n${transcript}`,
       };
-      const response = await client.beta.messages.parse({
-        model,
-        max_tokens: 8_000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        system: instructions,
-        messages: [...history, turn],
-        // Caches the whole conversation so far; each turn only pays for what is new.
-        cache_control: { type: 'ephemeral' },
-        output_config: { effort: 'low', format: betaZodOutputFormat(replySchema) },
-      }, { signal });
+      // This turn's exchanges: the owner's words, then any tool calls and their results.
+      const exchange: Anthropic.Beta.BetaMessageParam[] = [turn];
+      // Once a writing tool was called (done or refused), the next round answers.
+      let wrote = false;
+      for (let round = 0; ; round++) {
+        const answerNow = round >= maxToolRounds || wrote;
+        const response = await client.beta.messages.parse({
+          model,
+          max_tokens: dev ? 16_000 : 8_000,
+          betas: ['server-side-fallback-2026-07-01'],
+          fallbacks: 'default',
+          system,
+          messages: [...history, ...exchange],
+          ...(dev ? { tools: devTools, ...(answerNow ? { tool_choice: { type: 'none' as const } } : {}) } : {}),
+          // Caches the whole conversation so far; each turn only pays for what is new.
+          cache_control: { type: 'ephemeral' },
+          output_config: { effort: dev ? 'medium' : 'low', format: betaZodOutputFormat(replySchema) },
+        }, { signal });
 
-      if (response.stop_reason === 'refusal') throw new Error('O Claude recusou responder.');
-      const parsed = response.parsed_output;
-      if (!parsed) throw new Error('Resposta do Claude fora do formato.');
-      // Only a completed exchange enters the memory, so a failed turn leaves no gap.
-      history.push(turn, { role: 'assistant', content: response.content });
-      color = parseColor(parsed.color) ?? color;
-      return { reply: parsed, mood: mood.apply(parsed.mood) };
+        if (response.stop_reason === 'refusal') throw new Error('O Claude recusou responder.');
+        exchange.push({ role: 'assistant', content: response.content });
+        if (dev && response.stop_reason === 'tool_use') {
+          const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+          for (const block of response.content) {
+            if (block.type !== 'tool_use') continue;
+            dev.onTool(block.name, block.input);
+            const result = await dev.runTool(block.name, block.input, transcript);
+            const { text, isError } = result;
+            wrote ||= result.wrote;
+            results.push({ type: 'tool_result', tool_use_id: block.id, content: text, is_error: isError });
+          }
+          exchange.push({ role: 'user', content: results });
+          continue;
+        }
+
+        const parsed = response.parsed_output;
+        if (!parsed) throw new Error('Resposta do Claude fora do formato.');
+        // Only a completed exchange enters the memory, so a failed turn leaves no gap.
+        history.push(...exchange);
+        self.color = parseColor(parsed.color) ?? self.color;
+        return { reply: parsed, mood: mood.apply(parsed.mood) };
+      }
     },
     reset() {
       history.length = 0;
-      mood.reset();
     },
   };
 }

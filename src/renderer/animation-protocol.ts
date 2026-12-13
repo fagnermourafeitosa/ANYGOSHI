@@ -25,6 +25,8 @@ export const restingMotion: BodyMotion = {
 
 export type ToWorker =
   | { type: 'start'; animation: Animation; time: number }
+  /** Lets go of held animations by name; "*" means all. */
+  | { type: 'release'; names: string[]; time: number }
   | { type: 'stop' }
   | { type: 'reset' }
   /** Four numbers per point: x, y, z in body units, then the node index (-1 for an eye). */
@@ -32,5 +34,5 @@ export type ToWorker =
 
 export type FromWorker =
   /** Three numbers per point: x and y offsets, then a glow multiplier. */
-  | { type: 'frame'; offsets: Float32Array; body: BodyMotion; sparks: [number, number][]; active: number; started: number }
+  | { type: 'frame'; offsets: Float32Array; body: BodyMotion; sparks: [number, number][]; active: number; gestures: number; started: number }
   | { type: 'error'; name: string; message: string };

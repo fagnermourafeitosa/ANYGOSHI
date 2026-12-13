@@ -273,3 +273,46 @@ canvas {
   color: #6f6a5e;
   text-overflow: ellipsis;
 }
+
+/* Dev mode: a separate conversation where Anygoshi can read its own code. */
+.dev-button {
+  position: absolute;
+  z-index: 1;
+  top: 86px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #3d3527;
+  border-radius: 50%;
+  background: #15130f;
+  color: #a88d4f;
+  cursor: pointer;
+  app-region: no-drag;
+  transition: opacity 0.3s, color 0.3s, border-color 0.3s, background 0.3s;
+}
+
+.dev-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dev-button:hover,
+.dev-button:focus-visible {
+  border-color: #e1bb59;
+  color: #e1bb59;
+}
+
+.dev-button:focus-visible {
+  outline: 1px solid #f7d581;
+  outline-offset: 3px;
+}
+
+.dev-button[aria-pressed="true"] {
+  border-color: #7fc4ff;
+  background: #10202e;
+  color: #9fd3ff;
+  box-shadow: 0 0 0 3px #7fc4ff22;
+}

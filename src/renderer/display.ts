@@ -183,6 +183,11 @@ export class Display {
     this.being.lookTo(gaze);
   }
 
+  /** Lets go of held animations by name; "*" lets go of all. */
+  release(names: string[]): void {
+    this.being.releaseAnimations(names);
+  }
+
   /** Runs an animation Claude wrote for the body (see animation-worker.ts). */
   animate(animation: Animation): void {
     this.being.animate(animation);

@@ -29,6 +29,9 @@ export const postureRanges = {
   eyeSmile: [0, 1],
   eyeSlant: [-1, 1],
   asymmetry: [-1, 1],
+  // Where the body stands on the screen: -1 left or top edge, 1 right or bottom edge.
+  x: [-1, 1],
+  y: [-1, 1],
 } as const;
 export type Posture = Record<keyof typeof postureRanges, number>;
 
@@ -57,6 +60,8 @@ export interface Animation {
   point: string;
   /** Body of `(b, c, noise)`, run once per frame. */
   body: string;
+  /** Stays at its end pose after `duration`, until released: for a shape the owner asked to keep. */
+  hold?: boolean;
 }
 
 /** A keyframe of the performance, starting at a word of the speech. */
@@ -68,6 +73,8 @@ export interface Moment {
   posture: Posture;
   gaze: Gaze;
   form: Form;
+  /** Held animations to let go at this moment, by name; "*" lets go of all. */
+  release?: string[];
   animations: Animation[];
 }
 

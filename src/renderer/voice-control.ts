@@ -2,8 +2,10 @@
 // at a two-second pause, goes to the main process for the transcript and Claude's
 // reply, which is spoken while playing Claude's score: postures, gazes, forms and
 // the animations Claude wrote, timed to the words. One turn at a time: while a
-// turn runs, nothing new is heard. The mute button stops listening. New
-// conversation: Claude forgets everything. Text goes to the drawer that slides
+// turn runs, nothing new is heard. The mute button stops listening. The dev
+// button switches to dev mode, a separate conversation in which Anygoshi reads
+// its own code and research and proposes specs. New conversation: Claude
+// forgets everything, in both modes. Text goes to the drawer that slides
 // out under the device.
 import { moodBaseline } from '../mood';
 import { type Moment, parseColor, type VoiceReply } from '../voice';
@@ -129,6 +131,7 @@ export function bindVoiceControl(display: Display): (message: string) => void {
   const device = document.querySelector<HTMLElement>('.device')!;
   const microphone = device.querySelector<HTMLButtonElement>('#voice-button')!;
   const reset = device.querySelector<HTMLButtonElement>('#reset-button')!;
+  const devButton = device.querySelector<HTMLButtonElement>('#dev-button')!;
   const text = drawer(device);
 
   function notify(message: string): void {
@@ -138,6 +141,8 @@ export function bindVoiceControl(display: Display): (message: string) => void {
 
   // Muted: the microphone is closed and nothing is heard, until pressed again.
   let muted = false;
+  // Dev mode: turns go to the dev conversation, which has the local tools.
+  let devMode = false;
   let turnRunning = false;
 
   /** Shows on the mute button whether Anygoshi is listening. */
@@ -180,6 +185,8 @@ export function bindVoiceControl(display: Display): (message: string) => void {
         }
       }
       // Body animations only play while the particles are the body.
+      // Let go of held shapes first, so a moment can go back and start something new.
+      if (Array.isArray(moment.release) && moment.release.length) display.release(moment.release.map(String));
       if (shape === 'body') for (const animation of moment.animations ?? []) display.animate(animation);
     }
 
@@ -213,6 +220,21 @@ export function bindVoiceControl(display: Display): (message: string) => void {
 
   /** One whole turn: transcript, reply and speech. The listener is held meanwhile. */
   async function turn(wav: ArrayBuffer): Promise<void> {
+    await runTurn(() => window.anygoshi.converse(wav, devMode));
+  }
+
+  // Notes from the app (a spec finished implementing) wait for a quiet moment.
+  const notes: string[] = [];
+  function announceNext(): void {
+    const note = notes.shift();
+    if (note) void runTurn(() => window.anygoshi.announce(note));
+  }
+  window.anygoshi.onDevJob(note => {
+    notes.push(note);
+    if (!turnRunning) announceNext();
+  });
+
+  async function runTurn(ask: () => ReturnType<typeof window.anygoshi.converse>): Promise<void> {
     if (turnRunning) return;
     turnRunning = true;
     listener.hold();
@@ -223,7 +245,7 @@ export function bindVoiceControl(display: Display): (message: string) => void {
       display.setActivity('thinking');
       let result: Awaited<ReturnType<typeof window.anygoshi.converse>>;
       try {
-        result = await window.anygoshi.converse(wav);
+        result = await ask();
       } finally {
         display.setActivity('idle');
       }
@@ -233,17 +255,17 @@ export function bindVoiceControl(display: Display): (message: string) => void {
       if (reply) {
         await speak(reply);
       } else {
-        display.relax();
+        // A turn that failed leaves the body where it is: only "new conversation" resets it.
         notify(notice ?? `Ouvi: ${transcript}`);
       }
     } catch (error) {
       notify('Não foi possível processar a fala.');
-      display.relax();
       console.warn('Falha no turno de voz.', error);
     } finally {
       turnRunning = false;
       reset.disabled = false;
       listener.release();
+      if (notes.length) announceNext();
     }
   }
 
@@ -289,6 +311,29 @@ export function bindVoiceControl(display: Display): (message: string) => void {
     } else {
       void listen();
     }
+  });
+
+  devButton.addEventListener('click', () => {
+    devMode = !devMode;
+    devButton.setAttribute('aria-pressed', String(devMode));
+    const label = devMode ? 'Modo dev ligado. Clique para desligar' : 'Modo dev desligado. Clique para ligar';
+    devButton.setAttribute('aria-label', label);
+    devButton.title = label;
+    notify(devMode ? 'Modo dev: posso olhar meu código.' : 'Modo normal.');
+  });
+
+  // While dev mode looks things up, the drawer says what it is reading.
+  window.anygoshi.onDevProgress((tool, detail) => {
+    const file = detail.split('/').pop() ?? detail;
+    const doing: Record<string, string> = {
+      list_files: 'olhando meus arquivos…',
+      search: `procurando “${detail}”…`,
+      read_file: `lendo ${file}…`,
+      save_draft: 'guardando o rascunho…',
+      implement_spec: 'mandando implementar…',
+      propose_spec: 'escrevendo a proposta…',
+    };
+    text.say(doing[tool] ?? `${tool}…`);
   });
 
   showMuted();

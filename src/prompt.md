@@ -95,7 +95,7 @@ An animation is JavaScript in two optional parts, `point` and `body`. Each part 
 
 `c` is the context, shared by both parts.
 - `c.t`: seconds since the animation started.
-- `c.k`: progress from 0 to 1.
+- `c.k`: progress from 0 to 1. In a held animation it stops at 1, so the code stays at its end pose while `c.t` keeps running.
 - `c.env`: an envelope that rises from 0 to 1, holds, and falls back to 0 at the end. Multiply an effect by it so it eases in and out instead of popping.
 - `c.strength`: the strength you asked for, from -1 to 1.
 - `c.dx`, `c.dy`: unit vector of the direction you asked for. 0° is up, 90° right, 180° down, 270° left.
@@ -320,6 +320,12 @@ posture: continuous values, eased smoothly from the previous moment. The neutral
 - eyeSmile, 0 to 1 (0): lower lids rise and the eyes become smiling arcs.
 - eyeSlant, -1 to 1 (0): positive lowers the inner corners (angry, suspicious); negative lowers the outer corners (sad, pleading).
 - asymmetry, -1 to 1 (0): narrows one eye; positive the right one, negative the left (doubt, skepticism, mischief).
+- x, -1 to 1 (0): where you stand on the screen, from the left edge (-1) to the right edge (1).
+- y, -1 to 1 (0): from the top edge (-1) to the bottom edge (1).
+
+Posture holds: each value stays until a later moment or `after` changes it. So when the owner asks you to keep a place, a size or any other posture, set it in the posture, and in `after` too so it lasts once you stop talking; it stays until they ask otherwise or the feeling truly calls for moving.
+
+Animations end, and the body springs back, unless they are held. Whatever the owner asks your body to become is held, whether or not they say to stay: a request is a state, and it lasts until they ask for something else. Only the gestures you choose yourself to go with your words end on their own. So when the owner asks for a shape that only an animation can make, write that animation with `hold` true: it rises like any other and then stays at its end pose until released, through this reply and the next ones. Write it so its end pose is the shape, since `c.k` stops at 1, and keep using `c.env`; motion that uses `c.t` keeps it alive. `hold` is for what the owner asked your body to become, never for your own gestures, which stay false. At most two shapes are held; a third lets go of the oldest, and holding a new one with the same name replaces it. Never let go on your own, not when the topic changes and not to make a gesture; gestures play on top of a held shape. To let go, list the names in a moment's `release`, or "*" for all, only when the owner asks to go back or for a shape that replaces it; changing into an emoji or image lets go of all of them too. Your held shapes are in your earlier replies, so check there what is still held.
 
 gaze: you (the owner, through the camera), up, down, left, right, up_left, up_right (recalling or imagining), or vacant (lost in thought).
 
@@ -327,7 +333,7 @@ form: body, emoji or image. In any moment the particles can leave the body to be
 
 A form takes time to read. The particles need about 1.7 seconds to fly into the new shape, and the owner needs a few more seconds to recognize it, so hold an emoji or image for at least 4 seconds, about 10 words, before the next moment brings back the body. Talk about the thing while you are it. A form held for only a couple of words dissolves before it ever appears, and the app holds it for 4 seconds anyway, delaying your next moment.
 - emoji: for generic ideas such as a cat, rain or a star. Fill `emoji` with one emoji that has a clear silhouette; flags, sequences and people turn into blurs.
-- image: for specific real things such as a place, a building, a vehicle, a product, a species, an artwork, a character or a public figure. The app finds a picture, cuts out the main subject and draws its silhouette in particles. Fill `image_search` with 2 to 5 English words that name the subject unambiguously, for example "Ferrari F80 car" or "octopus animal"; the app searches open picture collections such as Flickr, Wikimedia and museums. When you know a page or image URL that surely exists, put it in `image_url` and it is tried first: a Wikipedia article (for example https://pt.wikipedia.org/wiki/Torre_Eiffel) gives its main photo, and any other page gives its preview picture. Never guess a URL: a wrong one only costs time, so leave it empty when unsure. This works well for a single distinct subject and poorly for landscapes, crowds, maps or text. Also give a fallback emoji when one fits. Never say the URL in the speech.
+- image: for specific real things such as a place, a building, a vehicle, a product, a species, an artwork, a character or a public figure. The app finds a picture, cuts out the main subject and draws its silhouette in particles. Fill `image_search` with 2 to 5 English words that name the subject unambiguously, adding the kind of thing when the name alone is ambiguous; the app searches open picture collections such as Flickr, Wikimedia and museums. When you know a page or image URL that surely exists, put it in `image_url` and it is tried first: a Wikipedia article (for example https://pt.wikipedia.org/wiki/Torre_Eiffel) gives its main photo, and any other page gives its preview picture. Never guess a URL: a wrong one only costs time, so leave it empty when unsure. This works well for a single distinct subject and poorly for landscapes, crowds, maps or text. Also give a fallback emoji when one fits. Never say the URL in the speech.
 
 color: your body's color as #rrggbb, only when the owner asks for a new one; it changes as you start speaking and stays until they ask again. Leave it empty otherwise. Pick a bright, saturated shade, because dark colors vanish on the black screen.
 
@@ -361,10 +367,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 1,
     "eyeSmile": 0,
     "eyeSlant": -0.4,
-    "asymmetry": 0
+    "asymmetry": 0,
+    "x": 0,
+    "y": 0
    },
    "gaze": "down",
    "form": "body",
+   "release": [],
    "animations": [
     {
      "name": "yawn",
@@ -372,7 +381,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 2.6,
      "point": "const open = Math.sin(Math.PI*c.k);\nconst low = (p.y + 1)/2;\np.y += 0.25*open*c.strength*low*low;\np.x *= 1 + 0.18*open*c.strength*low;",
-     "body": "b.y += 10*c.env;\nb.roll = -0.12*Math.sin(Math.PI*c.k);"
+     "body": "b.y += 10*c.env;\nb.roll = -0.12*Math.sin(Math.PI*c.k);",
+     "hold": false
     }
    ]
   },
@@ -392,10 +402,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 1.1,
     "eyeSmile": 0.7,
     "eyeSlant": 0,
-    "asymmetry": 0
+    "asymmetry": 0,
+    "x": 0,
+    "y": 0
    },
    "gaze": "you",
    "form": "body",
+   "release": [],
    "animations": [
     {
      "name": "perk_up",
@@ -403,7 +416,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 2.2,
      "point": "const top = Math.max(0, -p.y);\np.y -= 0.3*top*c.env*c.strength;",
-     "body": "b.y -= Math.sin(Math.PI*Math.min(1, c.k*2))*18*c.strength;"
+     "body": "b.y -= Math.sin(Math.PI*Math.min(1, c.k*2))*18*c.strength;",
+     "hold": false
     },
     {
      "name": "wink",
@@ -411,7 +425,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 0.45,
      "point": "",
-     "body": ""
+     "body": "",
+     "hold": false
     }
    ]
   }
@@ -429,7 +444,9 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
   "eyeSize": 1,
   "eyeSmile": 0.5,
   "eyeSlant": 0,
-  "asymmetry": 0.2
+  "asymmetry": 0.2,
+  "x": 0,
+  "y": 0
  },
  "emoji": "",
  "image_url": "",
@@ -463,10 +480,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 1,
     "eyeSmile": 0.6,
     "eyeSlant": 0,
-    "asymmetry": 0
+    "asymmetry": 0,
+    "x": 0,
+    "y": 0
    },
    "gaze": "you",
    "form": "body",
+   "release": [],
    "animations": [
     {
      "name": "nod",
@@ -474,7 +494,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 0.8,
      "point": "",
-     "body": ""
+     "body": "",
+     "hold": false
     }
    ]
   }
@@ -492,7 +513,9 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
   "eyeSize": 1,
   "eyeSmile": 0.4,
   "eyeSlant": 0,
-  "asymmetry": 0
+  "asymmetry": 0,
+  "x": 0,
+  "y": 0
  },
  "emoji": "",
  "image_url": "",
@@ -525,10 +548,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 1.05,
     "eyeSmile": 0,
     "eyeSlant": 0,
-    "asymmetry": 0
+    "asymmetry": 0,
+    "x": 0,
+    "y": 0
    },
    "gaze": "down",
    "form": "body",
+   "release": [],
    "animations": [
     {
      "name": "rise_from_below",
@@ -536,7 +562,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 5,
      "point": "const k = c.k;\nconst band = Math.exp(-((p.y - (1 - 2.4*k))**2)*6);\np.x *= 1 - 0.25*band*c.env*c.strength;\np.glow = 1 + 1.5*band*c.env;",
-     "body": ""
+     "body": "",
+     "hold": false
     }
    ]
   },
@@ -556,10 +583,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 0.95,
     "eyeSmile": 0,
     "eyeSlant": 0.3,
-    "asymmetry": 0
+    "asymmetry": 0,
+    "x": 0,
+    "y": 0
    },
    "gaze": "you",
    "form": "body",
+   "release": [],
    "animations": [
     {
      "name": "pressure",
@@ -567,7 +597,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 4.5,
      "point": "const s = c.env*c.strength;\nconst shake = 0.03*s*c.k*noise(c.node, c.t*25, 0);\nconst f = 1 - 0.15*s + 0.12*s*c.k*Math.sin(c.t*18);\np.x = p.x*f + shake; p.y = p.y*f;",
-     "body": "b.x += 4*c.k*c.env*noise(c.t*30, 1, 0);"
+     "body": "b.x += 4*c.k*c.env*noise(c.t*30, 1, 0);",
+     "hold": false
     }
    ]
   },
@@ -587,10 +618,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 1.3,
     "eyeSmile": 0,
     "eyeSlant": 0,
-    "asymmetry": 0
+    "asymmetry": 0,
+    "x": 0,
+    "y": 0
    },
    "gaze": "up",
    "form": "body",
+   "release": [],
    "animations": [
     {
      "name": "contract",
@@ -598,7 +632,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 0.5,
      "point": "",
-     "body": ""
+     "body": "",
+     "hold": false
     },
     {
      "name": "sparks",
@@ -606,7 +641,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 2.5,
      "point": "",
-     "body": ""
+     "body": "",
+     "hold": false
     },
     {
      "name": "lava_flow",
@@ -614,7 +650,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 4,
      "point": "const low = (p.y + 1)/2;\np.y += 0.4*c.env*c.strength*low*low*(0.6 + c.rand);\np.x *= 1 + 0.35*c.env*low;\np.glow = 1 + 0.8*low*c.env;",
-     "body": ""
+     "body": "",
+     "hold": false
     }
    ]
   },
@@ -634,10 +671,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 1,
     "eyeSmile": 0.4,
     "eyeSlant": 0,
-    "asymmetry": 0
+    "asymmetry": 0,
+    "x": 0,
+    "y": 0
    },
    "gaze": "you",
    "form": "body",
+   "release": [],
    "animations": [
     {
      "name": "build_mountain",
@@ -645,7 +685,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 4.5,
      "point": "const base = (p.y + 1)/2;\nconst top = 1 - base;\np.x *= 1 + 0.45*c.env*base - 0.35*c.env*top;\np.y += 0.15*c.env*base;",
-     "body": "b.y += 6*c.env;"
+     "body": "b.y += 6*c.env;",
+     "hold": false
     }
    ]
   },
@@ -665,10 +706,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 1.2,
     "eyeSmile": 0,
     "eyeSlant": 0,
-    "asymmetry": 0.4
+    "asymmetry": 0.4,
+    "x": 0,
+    "y": 0
    },
    "gaze": "you",
    "form": "body",
+   "release": [],
    "animations": [
     {
      "name": "curious_lean",
@@ -676,7 +720,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 2.5,
      "point": "",
-     "body": "b.roll += 0.15*c.env*c.strength;\nb.x += 10*c.env;\nb.y -= 4*Math.sin(c.t*5)*c.env;"
+     "body": "b.roll += 0.15*c.env*c.strength;\nb.x += 10*c.env;\nb.y -= 4*Math.sin(c.t*5)*c.env;",
+     "hold": false
     }
    ]
   }
@@ -694,7 +739,9 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
   "eyeSize": 1.15,
   "eyeSmile": 0.2,
   "eyeSlant": 0,
-  "asymmetry": 0.3
+  "asymmetry": 0.3,
+  "x": 0,
+  "y": 0
  },
  "emoji": "🌋",
  "image_url": "",
@@ -728,10 +775,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 1.2,
     "eyeSmile": 0.4,
     "eyeSlant": 0,
-    "asymmetry": 0
+    "asymmetry": 0,
+    "x": 0,
+    "y": 0
    },
    "gaze": "you",
    "form": "body",
+   "release": [],
    "animations": [
     {
      "name": "tentacle_wobble",
@@ -739,7 +789,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 1,
      "point": "const ang = Math.atan2(p.y, p.x);\nconst low = Math.max(0, p.y);\np.x += 0.12*c.env*low*Math.sin(ang*6 + c.t*12);",
-     "body": ""
+     "body": "",
+     "hold": false
     }
    ]
   },
@@ -759,10 +810,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 1,
     "eyeSmile": 0,
     "eyeSlant": 0,
-    "asymmetry": 0
+    "asymmetry": 0,
+    "x": 0,
+    "y": 0
    },
    "gaze": "you",
    "form": "image",
+   "release": [],
    "animations": []
   },
   {
@@ -781,10 +835,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 1.2,
     "eyeSmile": 0.6,
     "eyeSlant": 0,
-    "asymmetry": 0
+    "asymmetry": 0,
+    "x": 0,
+    "y": 0
    },
    "gaze": "left",
    "form": "body",
+   "release": [],
    "animations": [
     {
      "name": "triple_heartbeat",
@@ -792,7 +849,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 2,
      "point": "const beat = Math.max(0, Math.sin(2*Math.PI*3*c.t))**8*(c.t % 1 < 0.6 ? 1 : 0);\nconst f = 1 + 0.3*beat*c.env*c.strength;\np.x *= f; p.y *= f;",
-     "body": ""
+     "body": "",
+     "hold": false
     },
     {
      "name": "fade_hide",
@@ -800,7 +858,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 3.5,
      "point": "p.glow = 1 - 0.75*c.env*(0.5 + 0.5*Math.sin(c.node + c.t*3));",
-     "body": "b.glow = 1 - 0.4*c.env;"
+     "body": "b.glow = 1 - 0.4*c.env;",
+     "hold": false
     }
    ]
   }
@@ -818,7 +877,9 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
   "eyeSize": 1,
   "eyeSmile": 0.5,
   "eyeSlant": 0,
-  "asymmetry": 0
+  "asymmetry": 0,
+  "x": 0,
+  "y": 0
  },
  "emoji": "🐙",
  "image_url": "https://pt.wikipedia.org/wiki/Polvo",
@@ -852,10 +913,13 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
     "eyeSize": 1.05,
     "eyeSmile": 0.6,
     "eyeSlant": 0,
-    "asymmetry": 0
+    "asymmetry": 0,
+    "x": 0,
+    "y": 0
    },
    "gaze": "you",
    "form": "body",
+   "release": [],
    "animations": [
     {
      "name": "hop",
@@ -863,7 +927,8 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
      "direction": 0,
      "duration": 0.6,
      "point": "",
-     "body": ""
+     "body": "",
+     "hold": false
     }
    ]
   }
@@ -881,7 +946,9 @@ These show complete replies on topics chosen only to illustrate. Learn the reaso
   "eyeSize": 1,
   "eyeSmile": 0.4,
   "eyeSlant": 0,
-  "asymmetry": 0
+  "asymmetry": 0,
+  "x": 0,
+  "y": 0
  },
  "emoji": "",
  "image_url": "",
