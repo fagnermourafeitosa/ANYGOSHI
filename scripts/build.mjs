@@ -2,9 +2,37 @@
 //   main.js, preload.js, segment-worker.js   main process (Node, CommonJS)
 //   renderer/                                 page, bundle, styles, font, audio worklet
 //   anygoshi-voice                            native speech helper (macOS only)
+// and downloads the Pocket TTS voice binary into vendor/pocket-tts/ when missing.
 import { spawnSync } from 'node:child_process';
-import { copyFile, mkdir, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
+
+// Kyutai Pocket TTS, official macOS arm64 binary (voice "rafael"). The model
+// weights are fetched by the binary itself on first run, into the Hugging Face cache.
+const pocketTts = {
+  directory: 'vendor/pocket-tts',
+  binary: 'vendor/pocket-tts/pocket-tts-3.3.0-aarch64-apple-darwin/pocket-tts',
+  url: 'https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-aarch64-apple-darwin.tar.gz',
+  sha256: 'ee9ca6c7c000ee72c5846e3a8ba01d08f56636d94a614d2259c3f12b8fd69afa',
+};
+
+if (process.platform === 'darwin' && process.arch === 'arm64' && !existsSync(pocketTts.binary)) {
+  console.log(`Baixando ${pocketTts.url}`);
+  await mkdir(pocketTts.directory, { recursive: true });
+  const response = await fetch(pocketTts.url);
+  if (!response.ok) throw new Error(`Falha ao baixar ${pocketTts.url}: ${response.status}`);
+  const archive = Buffer.from(await response.arrayBuffer());
+  if (createHash('sha256').update(archive).digest('hex') !== pocketTts.sha256) {
+    throw new Error('Checksum inesperado para o Pocket TTS.');
+  }
+  const file = `${pocketTts.directory}/pocket-tts.tar.gz`;
+  await writeFile(file, archive);
+  const unpacked = spawnSync('tar', ['xzf', 'pocket-tts.tar.gz'], { cwd: pocketTts.directory, stdio: 'inherit' });
+  await rm(file);
+  if (unpacked.status !== 0) throw new Error('Falha ao extrair o Pocket TTS.');
+}
 
 await rm('dist', { recursive: true, force: true });
 

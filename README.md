@@ -6,7 +6,7 @@ Hoje o projeto é a **camada visual**. A ideia é que o display reaja a eventos 
 
 ## Rodando
 
-Requisitos: Node 22+ e macOS. O app roda em outras plataformas, mas a voz é só macOS 26+. As respostas vêm do Claude. Guarde a chave da API no Keychain uma vez; o comando pede a chave sem ela ficar no histórico do shell:
+Requisitos: Node 22+ e macOS. O app roda em outras plataformas, mas a voz é só macOS 26+ em Apple Silicon. O primeiro build baixa o binário oficial do Pocket TTS para `vendor/pocket-tts/`, fora do git; na primeira fala ele baixa os pesos do modelo português para o cache do Hugging Face. As respostas vêm do Claude. Guarde a chave da API no Keychain uma vez; o comando pede a chave sem ela ficar no histórico do shell:
 
 ```bash
 security add-generic-password -U -s anygoshi -a anthropic -w
@@ -96,7 +96,7 @@ Um turno de conversa:
 1. O renderer grava o microfone até uma pausa (`recording.ts`) e manda um WAV de 16 kHz.
 2. O main transcreve com `dist/anygoshi-voice`, compilado de `src/native/voice.swift` (`SpeechAnalyzer`, pt-BR, no próprio Mac).
 3. O main pede a resposta ao Claude (`src/reply.ts`) com saída estruturada: `fala`, `expressao`, `ritmo`, `mostrar` (rosto, emoji ou imagem), `emoji` e `imagem_url`.
-4. O main gera o áudio da fala com `say` (voz Luciana, velocidade pelo `ritmo`) e devolve o WAV.
+4. O main gera a fala com o Pocket TTS da Kyutai ([`src/tts.ts`](src/tts.ts)), voz `rafael`, localmente. O binário sobe como servidor em `127.0.0.1` quando o app abre, para o modelo ficar carregado, e fecha junto com o app. O Pocket não controla velocidade, então o `ritmo` só vale para a reserva: se o binário faltar ou falhar, a fala sai pelo `say` do macOS.
 5. O renderer põe o rosto na expressão, toca o áudio e mede o volume a cada frame (`speech.ts`), que abre e fecha a boca. O texto aparece na gaveta no ritmo do áudio.
 
 **Transformação.** Durante a fala, as partículas podem deixar o rosto e formar outra coisa, e voltam ao rosto quando o áudio termina:

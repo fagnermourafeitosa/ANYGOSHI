@@ -1,10 +1,10 @@
-// macOS speech: transcription through the native helper and synthesis through `say`.
+// macOS speech: transcription through the native helper, and `say` as the fallback voice.
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { maxRecordingSeconds, Pace, paces, sampleRate } from './voice';
+import { maxRecordingSeconds, Pace, sampleRate } from './voice';
 
 const execute = promisify(execFile);
 // Built by scripts/build.mjs from src/native/voice.swift.
@@ -36,12 +36,10 @@ export function transcribe(audio: unknown, signal: AbortSignal): Promise<string>
   });
 }
 
-/** Renders speech to a WAV so the renderer can play it and move the mouth with it. */
-export function synthesize(text: unknown, pace: unknown, signal: AbortSignal): Promise<Buffer> {
-  if (process.platform !== 'darwin' || typeof text !== 'string' || !text.trim()) {
-    throw new Error('Não foi possível falar a resposta.');
-  }
-  const rate = wordsPerMinute[paces.includes(pace as Pace) ? pace as Pace : 'natural'];
+/** Renders speech with the system voice, as WAV. */
+export function sayToWav(text: string, pace: Pace, signal: AbortSignal): Promise<Buffer> {
+  if (process.platform !== 'darwin') throw new Error('Não foi possível falar a resposta.');
+  const rate = wordsPerMinute[pace];
   return withTempDir(async directory => {
     const file = join(directory, 'reply.wav');
     await new Promise<void>((resolve, reject) => {

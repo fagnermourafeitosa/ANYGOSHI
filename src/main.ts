@@ -4,10 +4,11 @@ import Anthropic from '@anthropic-ai/sdk';
 import { app, BrowserWindow, systemPreferences } from 'electron';
 import { fetchImage } from './image-fetch';
 import { channels } from './ipc';
-import { synthesize, transcribe } from './native-voice';
+import { transcribe } from './native-voice';
 import { portraitFiles, PortraitFrameId } from './portrait-frames';
 import { createConversation, MissingKeyError } from './reply';
 import { createSegmenter } from './segmenter';
+import { stopVoice, synthesize, warmUpVoice } from './tts';
 import { inputSize } from './segmentation';
 import type { VoiceTurn } from './voice';
 
@@ -86,11 +87,14 @@ function openDisplay(): void {
 }
 
 void app.whenReady().then(() => {
+  warmUpVoice();
   openDisplay();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) openDisplay();
   });
 });
+
+app.on('will-quit', stopVoice);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
