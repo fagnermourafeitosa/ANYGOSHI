@@ -140,6 +140,8 @@ export interface Remembering {
   opening(): string;
   /** Older conversations the owner's words bring back, once each, or undefined. */
   remind(words: string): string | undefined;
+  /** Something that just happened between them (a reunion), once, or undefined. */
+  news(): string | undefined;
 }
 
 // A turn in dev mode may look things up a few times before answering; on the
@@ -164,6 +166,7 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
       // The long memory: all of it when a conversation starts, then what the words bring back.
       const remembered = remembering ? [
         ...(history.length ? [] : [remembering.opening()]),
+        remembering.news(),
         remembering.remind(transcript),
       ].filter(Boolean).map(note => `${note}\n`).join('') : '';
       const turn: Anthropic.Beta.BetaMessageParam = {

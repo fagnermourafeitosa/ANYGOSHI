@@ -196,6 +196,18 @@ export function openMemory(file: string) {
       setSelf('baseline', mood);
     },
 
+    /** When it was last with the owner (seen or talking); undefined if never. */
+    lastTogether(): number | undefined {
+      const saved = getSelf('last_together') as number | undefined;
+      if (saved !== undefined) return saved;
+      const row = db.prepare('select max(at) as at from turns').get() as { at: number | null };
+      return row.at ?? undefined;
+    },
+
+    setLastTogether(at: number): void {
+      setSelf('last_together', at);
+    },
+
     /** Animations it wrote, most used first. */
     animations(limit: number): SavedAnimation[] {
       return db.prepare('select name, point, body, uses from animations order by uses desc, last_used desc limit ?').all(limit) as unknown as SavedAnimation[];

@@ -19,6 +19,9 @@ const bridge: AnygoshiBridge = {
   fetchImage: (url, search) => ipcRenderer.invoke(channels.image, url, search),
   resetConversation: () => ipcRenderer.invoke(channels.reset),
   remembered: () => ipcRenderer.invoke(channels.remembered),
+  greet: before => ipcRenderer.invoke(channels.greet, before),
+  ownerHere: () => ipcRenderer.invoke(channels.ownerHere),
+  onLonging: listener => { ipcRenderer.on(channels.longing, (_, level: number) => listener(level)); },
   debugMode: () => ipcRenderer.invoke(channels.debug),
   onEarly: listener => {
     ipcRenderer.on(channels.early, (_, early: EarlyReply) => listener(early));

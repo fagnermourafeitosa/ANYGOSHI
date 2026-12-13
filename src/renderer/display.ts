@@ -213,6 +213,16 @@ export class Display {
     this.being.setMood(mood);
   }
 
+  /** How much it misses the owner, 0 to 1. */
+  setLonging(level: number): void {
+    this.being.setLonging(level);
+  }
+
+  /** The owner came back into view after a while. */
+  meetOwner(longing: number): void {
+    this.being.meetOwner(longing);
+  }
+
   /** Its resting mood, where the feelings settle. */
   setBaseline(baseline: Mood): void {
     this.being.setBaseline(baseline);

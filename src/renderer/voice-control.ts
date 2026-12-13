@@ -126,7 +126,17 @@ function drawer(device: HTMLElement) {
 }
 
 /** Wires the buttons. Returns `notify`, which shows a short message in the drawer. */
-export function bindVoiceControl(display: Display): (message: string) => void {
+export interface VoiceControl {
+  /** Shows a short message in the drawer. */
+  notify(message: string): void;
+  /**
+   * Anygoshi speaks first, greeting the owner. False when the moment is not
+   * free: muted, the owner talking, or a turn already running.
+   */
+  speakFirst(): boolean;
+}
+
+export function bindVoiceControl(display: Display): VoiceControl {
   const device = document.querySelector<HTMLElement>('.device')!;
   const microphone = device.querySelector<HTMLButtonElement>('#voice-button')!;
   const reset = device.querySelector<HTMLButtonElement>('#reset-button')!;
@@ -143,6 +153,8 @@ export function bindVoiceControl(display: Display): (message: string) => void {
   // Dev mode: turns go to the dev conversation, which has the local tools.
   let devMode = false;
   let turnRunning = false;
+  // The owner is talking (speech started, not yet a turn).
+  let hearing = false;
   // An emoji or picture the owner asked Anygoshi to become stays between turns.
   let held: { kind: string; key: string; form: Form } | undefined;
   const formKey = (reply: Partial<EarlyReply>, kind: string) => kind === 'image' ? `${reply.image_url ?? ''}|${reply.image_search ?? ''}` : reply.emoji ?? '';
@@ -372,16 +384,19 @@ export function bindVoiceControl(display: Display): (message: string) => void {
 
   const listener = new VoiceListener({
     onSpeechStart() {
+      hearing = true;
       if (!held && !display.showingBeing) display.showBeing();
       display.setActivity('listening');
       text.say('ouvindo…');
     },
     onLevel: level => display.hear(level),
     onUtterance(wav) {
+      hearing = false;
       display.hear(undefined);
       void turn(wav);
     },
     onDiscard() {
+      hearing = false;
       // Not a turn after all: what it was doing is no longer news.
       display.takeIdleNote();
       display.hear(undefined);
@@ -463,5 +478,11 @@ export function bindVoiceControl(display: Display): (message: string) => void {
     display.setMood(baseline);
     notify('Conversa nova.');
   });
-  return notify;
+
+  function speakFirst(): boolean {
+    if (muted || hearing || turnRunning) return false;
+    void runTurn(() => window.anygoshi.greet(display.takeIdleNote()));
+    return true;
+  }
+  return { notify, speakFirst };
 }

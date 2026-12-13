@@ -6,6 +6,7 @@ import { font } from './particles/composition';
 import { drawSwarm } from './particles/render';
 import { startDebug } from './debug';
 import { bindVoiceControl } from './voice-control';
+import { bindCompany } from './company';
 
 const canvas = document.querySelector('canvas')!;
 const context = canvas.getContext('2d')!;
@@ -29,10 +30,14 @@ async function start(): Promise<void> {
 
   const pointer = trackPointer(canvas, display);
   bindShortcuts(display);
-  const notify = bindVoiceControl(display);
+  const { notify, speakFirst } = bindVoiceControl(display);
+  const ownerSeen = bindCompany(display, speakFirst);
   if (await window.anygoshi.debugMode()) startDebug(() => display.state);
   display.showBeing();
-  watchFace(face => display.see(face)).catch(error => {
+  watchFace(face => {
+    display.see(face);
+    ownerSeen(face !== undefined);
+  }).catch(error => {
     console.warn('Câmera indisponível.', error);
     if (error instanceof CameraDenied) notify('Permita a câmera nos Ajustes do Mac para eu te olhar.');
   });

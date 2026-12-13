@@ -3,6 +3,7 @@
 // the owner starts a new one, after a long silence, or when the app closes;
 // it is summed up in the background. What was not summed up (the app closed
 // too fast) is summed up at the next start.
+import { createReunions } from '../company/reunion';
 import { moodBaseline, type MoodState } from '../mood';
 import type { VoiceReply } from '../voice';
 import { sumUpEpisode } from './consolidate';
@@ -25,6 +26,12 @@ export function createLife(file: string, log: (line: string) => void) {
   let onConversationEnd: () => void = () => {};
   // The mood of the window that talks; its resting point is Anygoshi's own.
   let mood: MoodState | undefined;
+  // Being apart and together again (see company/).
+  const reunions = createReunions({
+    last: () => memory.lastTogether(),
+    save: at => memory.setLastTogether(at),
+    closeness: () => (memory.baseline() ?? moodBaseline).close,
+  });
 
   function sumUp(id: number): Promise<void> {
     const job = sumUpEpisode(memory, id)
@@ -68,7 +75,10 @@ export function createLife(file: string, log: (line: string) => void) {
 
     /** The hooks for the conversation (see reply.ts). */
     remembering: {
+      // The reunion that opens this conversation, if any, comes after the memory.
       opening: () => recall.opening(),
+      // A reunion goes to the turn right after it.
+      news: () => reunions.take(),
       remind: (words: string) => recall.remind(words, mentioned),
     },
 
@@ -79,6 +89,22 @@ export function createLife(file: string, log: (line: string) => void) {
         onConversationEnd();
       }
     },
+
+    /** The owner talked: they are together. */
+    heard(): void {
+      reunions.heard();
+    },
+
+    /** The camera sees the owner. Returns how much it missed them when this is a reunion. */
+    seen(): { longing: number } | undefined {
+      return reunions.seen();
+    },
+
+    /** How much it misses the owner right now, 0 to 1. */
+    longing(): number {
+      return reunions.longing();
+    },
+
 
     /** Writes a turn down as it happens, and keeps the animations Claude wrote. */
     record(heard: string, reply: VoiceReply): void {

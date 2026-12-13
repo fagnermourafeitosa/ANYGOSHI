@@ -20,6 +20,9 @@ export const channels = {
   announce: 'voice:announce',
   early: 'voice:early',
   remembered: 'memory:remembered',
+  greet: 'company:greet',
+  ownerHere: 'company:owner-here',
+  longing: 'company:longing',
 } as const;
 
 export interface AnygoshiBridge {
@@ -51,6 +54,12 @@ export interface AnygoshiBridge {
   debugMode(): Promise<boolean>;
   /** Starts a new conversation; the one before goes into the long memory. Resolves with the resting mood. */
   resetConversation(): Promise<Mood>;
+  /** Anygoshi speaks first, greeting the owner who came back into view. */
+  greet(before?: string): Promise<VoiceTurn>;
+  /** The camera sees the owner. Resolves with how much it missed them when this is a reunion. */
+  ownerHere(): Promise<{ longing: number } | undefined>;
+  /** How much it misses the owner, 0 to 1, sent now and then. */
+  onLonging(listener: (level: number) => void): void;
   /** What the body keeps from earlier conversations: its resting mood and the animations it made. */
   remembered(): Promise<{ baseline: Mood; animations: KnownAnimation[] }>;
 }

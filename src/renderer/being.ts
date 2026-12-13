@@ -22,6 +22,7 @@ import type { Point } from './particles/shape';
 import type { Particle } from './particles/swarm';
 
 import { IdleLife, type IdleShift } from './idle/life';
+import { ReunionBody } from './company/reunion-body';
 
 const noise = createNoise3D();
 const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low, value));
@@ -128,6 +129,9 @@ export class Being {
   private readonly idle = new IdleLife();
   private idleShift: IdleShift = { posture: {} };
   private idleNote?: string;
+  // Missing the owner and seeing them again (company/).
+  private readonly reunion = new ReunionBody();
+  private reunionShift: Partial<Posture> = {};
 
   // The eyes reach where they look first; the head turns after them, slower.
   private gazeX = 0;
@@ -343,6 +347,19 @@ export class Being {
     if (level !== undefined) this.heardLoudest = Math.max(level, this.heardLoudest * 0.995, 0.01);
   }
 
+  /** How much it misses the owner, 0 to 1. */
+  setLonging(level: number): void {
+    this.reunion.setLonging(level);
+  }
+
+  /** The owner came back into view: it wakes, looks at them and lights up. */
+  meetOwner(longing: number): void {
+    this.idle.wake();
+    this.reunion.meet(this.time, longing);
+    this.contactUntil = this.time + 2.5;
+    this.startBlink();
+  }
+
   /** The person's face from the camera, or undefined when nobody is in view. */
   see(face: SeenFace | undefined): void {
     if (face) this.face = { ...face, seen: this.time };
@@ -354,6 +371,7 @@ export class Being {
     this.arrival = Math.min(1, this.arrival + dt / 1.4);
     const free = this.activity === 'idle' && this.speech === undefined && !this.animations.gesturing;
     this.idleShift = this.idle.step(dt, this.time, free, this.mood, reducedMotion);
+    this.reunionShift = this.reunion.step(this.time);
     this.ease(dt, reducedMotion);
     this.look(dt, pointer);
     this.blink(dt);
@@ -431,7 +449,7 @@ export class Being {
     };
     for (const key of Object.keys(rest) as (keyof Posture)[]) {
       const [low, high] = postureRanges[key];
-      let goal = clamp(this.pose[key] + (shift[key] ?? 0) + (tint[key] ?? 0) + (this.idleShift.posture[key] ?? 0), low, high);
+      let goal = clamp(this.pose[key] + (shift[key] ?? 0) + (tint[key] ?? 0) + (this.idleShift.posture[key] ?? 0) + (this.reunionShift[key] ?? 0), low, high);
       if (reducedMotion && (key === 'energy' || key === 'spin' || key === 'bounce' || key === 'pulses')) goal = 0;
       this.posture[key] = approach(this.posture[key], goal, dt, 0.4);
     }

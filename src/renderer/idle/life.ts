@@ -152,6 +152,16 @@ export class IdleLife {
     return parts.length ? `${parts.join('; ')}.` : undefined;
   }
 
+  /**
+   * Something woke it with no annoyance (the owner came back into view): the
+   * drowsiness goes and any action of its own stops.
+   */
+  wake(): void {
+    if (this.drowsy > 0) this.waking = true;
+    this.action = undefined;
+    this.quietFor = 0;
+  }
+
   /** True while dozing or asleep, so blinks can slow down. */
   get dozing(): boolean {
     return this.drowsy > 0.35;

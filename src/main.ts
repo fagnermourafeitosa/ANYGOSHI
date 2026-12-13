@@ -124,9 +124,24 @@ function openDisplay(life: Life): void {
     const transcript = testQuestions.shift() ?? await transcribe(audio, voice.signal);
     const hearMs = Date.now() - heard;
     if (!transcript) return { transcript, notice: 'Não entendi a fala. Tente de novo.' };
+    const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
+    if (dev !== true) life.heard();
+    return answer(transcript, dev === true, doing, hearMs);
+  }
+
+  // Anygoshi speaks first: the owner came back into view after a while.
+  const greeting = '[the owner has said nothing: they just came into view of your camera. You speak first: greet them as yourself, briefly, from what you remember and how you feel; then wait for them]';
+  const greetingHeard = '(the owner came back into view; you spoke first)';
+  function greet(before: unknown): Promise<VoiceTurn> {
+    prefetch.clear();
+    const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
+    return answer(greeting, false, doing, 0, greetingHeard);
+  }
+
+  /** Claude's reply to `transcript`, with its voice and picture started early. */
+  async function answer(transcript: string, dev: boolean, doing: string | undefined, hearMs: number, heardAs = transcript): Promise<VoiceTurn> {
     try {
       const started = Date.now();
-      const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
       if (dev !== true) life.beforeTurn();
       let earlyMs: number | undefined;
       const { reply, mood } = await (dev === true ? devConversation : conversation).reply(transcript, voice.signal, doing, early => {
@@ -136,19 +151,19 @@ function openDisplay(life: Life): void {
         if (!window.isDestroyed()) window.webContents.send(channels.early, early);
       });
       const thinkMs = Date.now() - started;
-      if (dev !== true) life.record(transcript, reply);
+      if (dev !== true) life.record(heardAs, reply);
       // For tuning the prompt: ANYGOSHI_LOG_REPLIES=1 prints every reply with its time.
       if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: thinkMs, reply }, null, 1));
       if (debug) {
         const change = moodNames.filter(name => reply.mood[name]).map(name => `${name} ${signed(reply.mood[name])}`).join(' ');
-        console.log(`[turno] ouvi "${transcript}" · transcrição ${seconds(hearMs)} · fala pronta ${earlyMs === undefined ? '—' : seconds(earlyMs)} · claude ${seconds(thinkMs)}`);
+        console.log(`[turno] ouvi "${heardAs}" · transcrição ${seconds(hearMs)} · fala pronta ${earlyMs === undefined ? '—' : seconds(earlyMs)} · claude ${seconds(thinkMs)}`);
         console.log(`        humor Δ ${change || 'nenhum'}${reply.mood.why ? ` (${reply.mood.why})` : ''} → agora: ${describeMood(mood)}`);
         console.log(`        formas ${reply.moments.map(moment => moment.form).join(',')}${reply.keep_form ? ' (fica)' : ''}${reply.moments.some(moment => moment.animations.some(a => a.hold)) ? ' · forma presa' : ''}${reply.color ? ` · cor ${reply.color}` : ''}${reply.image_url || reply.image_search ? ` · imagem "${reply.image_search}" ${reply.image_url}` : ''}`);
       }
-      return { transcript, reply, mood, baseline: self.mood.baseline, timing: { hearMs, thinkMs } };
+      return { transcript: heardAs, reply, mood, baseline: self.mood.baseline, timing: { hearMs, thinkMs } };
     } catch (error) {
       console.error('Falha ao gerar a resposta.', error);
-      return { transcript, notice: noticeFor(error) };
+      return { transcript: heardAs, notice: noticeFor(error) };
     }
   }
 
@@ -162,6 +177,18 @@ function openDisplay(life: Life): void {
   ipc.handle(channels.camera, () =>
     process.platform !== 'darwin' || systemPreferences.askForMediaAccess('camera'));
   ipc.handle(channels.turn, (_, audio, dev, before) => converse(audio, dev, before));
+  ipc.handle(channels.greet, (_, before) => greet(before));
+  // The camera sees the owner: a reunion, after a real absence, lets Anygoshi speak first.
+  ipc.handle(channels.ownerHere, () => {
+    const reunion = life.seen();
+    if (reunion && debug) console.log(`[companhia] reencontro · saudade ${reunion.longing.toFixed(2)}`);
+    return reunion;
+  });
+  // While apart, how much it misses the owner, for the body to show.
+  const sendLonging = () => { if (!window.isDestroyed()) window.webContents.send(channels.longing, life.longing()); };
+  const longingTimer = setInterval(sendLonging, 60_000);
+  window.webContents.on('did-finish-load', sendLonging);
+  window.on('closed', () => clearInterval(longingTimer));
   // A note from the app itself (a finished job), answered in dev mode and spoken.
   ipc.handle(channels.announce, async (_, note): Promise<VoiceTurn> => {
     const transcript = `[note from the app, not the owner's words] ${String(note)}\nTell the owner in a few words, then wait for them.`;
