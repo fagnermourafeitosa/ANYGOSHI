@@ -4,14 +4,18 @@
     <meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'">
     <title>Anygoshi</title>
-    <link rel="stylesheet" href="../../dist/renderer.css">
-    <script defer src="../../dist/renderer.js"></script>
+    <link rel="stylesheet" href="index.css">
+    <script defer src="index.js"></script>
   </head>
   <body>
     <div class="launcher">
       <main class="oled" aria-label="Tela OLED">
         <canvas role="img"></canvas>
         <div class="window-drag-area" aria-hidden="true"></div>
+        <button id="voice-button" class="voice-button" type="button" aria-label="Começar a ouvir" title="Começar a ouvir">
+          <span class="microphone" aria-hidden="true"></span>
+        </button>
+        <p id="voice-status" class="voice-status" role="status" hidden></p>
       </main>
     </div>
   </body>

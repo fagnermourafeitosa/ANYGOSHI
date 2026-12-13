@@ -6,3 +6,7 @@ declare module 'bitmap-sdf' {
     options: { channel: number; cutoff: number; radius: number },
   ): Float32Array;
 }
+
+interface Window {
+  anygoshi: import('../ipc').AnygoshiBridge;
+}

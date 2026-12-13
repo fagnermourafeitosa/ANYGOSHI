@@ -1,4 +1,4 @@
-export const segmentChannel = 'segment-foreground';
+// Shared by the renderer, the main process and the segmentation worker.
 export const inputSize = 320;
 
 export interface SegmentRequest {

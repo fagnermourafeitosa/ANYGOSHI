@@ -1,11 +1,5 @@
 import { inputSize } from '../../segmentation';
 
-declare global {
-  interface Window {
-    segmentForeground(pixels: Uint8ClampedArray): Promise<Uint8ClampedArray>;
-  }
-}
-
 export interface Foreground {
   mask: HTMLCanvasElement;
   bounds: { x: number; y: number; width: number; height: number };
@@ -23,7 +17,7 @@ export async function prepareForeground(image: ImageBitmap): Promise<Foreground 
   const area = inputSize * inputSize;
   const hasTransparency = pixels.data.some((value, index) => index % 4 === 3 && value < 128);
   if (!hasTransparency) {
-    const alpha = await window.segmentForeground(pixels.data);
+    const alpha = await window.anygoshi.segmentForeground(pixels.data);
     for (let i = 0; i < area; i++) {
       pixels.data[i * 4 + 3] = alpha[i];
     }

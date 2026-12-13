@@ -5,7 +5,8 @@
   "private": true,
   "main": "dist/main.js",
   "scripts": {
-    "build": "tsc --noEmit && esbuild src/main.ts src/preload.ts src/segment-worker.ts --bundle --packages=external --platform=node --format=cjs --outdir=dist && esbuild src/renderer/index.ts --bundle --loader:.woff2=file --outfile=dist/renderer.js",
+    "typecheck": "tsc",
+    "build": "npm run typecheck && node scripts/build.mjs",
     "start": "npm run build && electron ."
   },
   "devDependencies": {
