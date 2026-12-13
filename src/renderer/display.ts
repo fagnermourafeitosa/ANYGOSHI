@@ -1,7 +1,8 @@
 // The display's public API. Inputs (keyboard, paste, voice, and future events)
 // call these methods; nothing else touches the swarm directly.
 import type { PortraitFrameId } from '../portrait-frames';
-import { moods } from '../voice';
+import { type Animation, type Gaze, moods, type Posture } from '../voice';
+import { Activity, Being, SeenFace } from './being';
 import { Content } from './particles/composition';
 import { Foreground, prepareForeground } from './particles/foreground';
 import { Pointer, Presence } from './particles/presence';
@@ -14,6 +15,8 @@ const particleCount = 4200;
 export class Display {
   readonly swarm = new Swarm(displaySize, displaySize, particleCount);
   readonly presence = new Presence();
+  readonly being = new Being(this.swarm.particles, displaySize, displaySize);
+  private beingVisible = false;
   private clockVisible = true;
   private clockText = '';
   // Bumped by every request so a slow image or portrait load never overrides a newer one.
@@ -32,9 +35,33 @@ export class Display {
     return !!this.face;
   }
 
+  get showingBeing(): boolean {
+    return this.beingVisible;
+  }
+
+  /** Anygoshi's own body: the core with eyes. Its home form. */
+  showBeing(): void {
+    this.revision++;
+    this.face = undefined;
+    this.clockVisible = false;
+    this.presence.active = false;
+    if (!this.beingVisible) {
+      this.being.stopAnimations();
+      this.being.enter();
+    }
+    this.beingVisible = true;
+    this.announce('Anygoshi');
+  }
+
+  /** Names what the display is showing, for screen readers (and the demo's captions). */
+  label(text: string): void {
+    this.announce(text);
+  }
+
   showClock(): void {
     this.revision++;
     this.face = undefined;
+    this.beingVisible = false;
     this.presence.active = false;
     this.clockVisible = true;
     this.clockText = '';
@@ -56,7 +83,7 @@ export class Display {
     this.show(text, text);
   }
 
-  /** Turns into a prepared cut-out (an emoji or a photo, see `prepareForm`). */
+  /** Turns into a prepared cut-out (an emoji or a photo, see voice-control). */
   transformInto(form: Foreground, label: string): boolean {
     this.revision++;
     return this.show(form, `Forma · ${label}`);
@@ -140,7 +167,7 @@ export class Display {
     }
   }
 
-  /** Holds a mood on the portrait (see `moods`), when a portrait is showing. */
+  /** Holds a mood (see `moods`) on the portrait, when it is showing. */
   setExpression(mood: string): void {
     this.face?.setMood(mood);
   }
@@ -149,12 +176,55 @@ export class Display {
     this.face?.nextMood();
   }
 
-  /** Loudness of the speech playing now, or undefined when silent. Moves the mouth. */
+  /** One moment of Claude's score for the being: posture and gaze. */
+  perform(posture: Posture, gaze: Gaze = 'you'): void {
+    this.being.setPose(posture);
+    this.being.lookTo(gaze);
+  }
+
+  /** Runs an animation Claude wrote for the body (see animation-worker.ts). */
+  animate(animation: Animation): void {
+    this.being.animate(animation);
+  }
+
+  /** Forgets the animations Claude named, for a new conversation. */
+  forgetAnimations(): void {
+    this.being.forgetAnimations();
+  }
+
+  /** The being back to its neutral posture. */
+  relax(): void {
+    this.being.relax();
+  }
+
+  /** What the being is doing: idle, listening, thinking or speaking. */
+  setActivity(activity: Activity): void {
+    this.being.setActivity(activity);
+  }
+
+  /** Loudness of the speech playing now, or undefined when silent. */
   setSpeech(level: number | undefined): void {
+    this.being.setSpeech(level);
     this.face?.setSpeech(level);
   }
 
+  /** Loudness of the person's voice while listening, or undefined. */
+  hear(level: number | undefined): void {
+    this.being.hear(level);
+  }
+
+  /** Where the person's face is in the camera, or undefined when out of view. */
+  see(face: SeenFace | undefined): void {
+    this.being.see(face);
+  }
+
   step(dt: number, pointer: Pointer | undefined, reducedMotion: boolean): void {
+    if (this.beingVisible) {
+      const steps = Math.ceil(dt * 60);
+      for (let i = 0; i < steps; i++) this.being.step(dt / steps, pointer, reducedMotion);
+      this.swarm.spacing += (2.6 - this.swarm.spacing) * (1 - Math.exp(-4 * dt));
+      return;
+    }
     if (!reducedMotion) this.face?.step(dt);
     // Substeps keep the simulation stable when a frame takes longer than usual.
     const steps = Math.ceil(dt * 60);
@@ -179,6 +249,7 @@ export class Display {
   private show(content: Content, label: string): boolean {
     if (!this.swarm.show(content)) return false;
     this.face = undefined;
+    this.beingVisible = false;
     this.clockVisible = false;
     // Only photos breathe and look at the pointer.
     this.presence.active = typeof content === 'object';

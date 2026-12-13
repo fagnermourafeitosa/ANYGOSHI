@@ -12,9 +12,13 @@ import { promisify } from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
-import { moods, paces, shows, VoiceReply } from './voice';
+// The system prompt: who Anygoshi is, how its body works and how to write the
+// animation code that moves it. Its example animations are also what the body
+// runs when Claude calls one by name (see animations.ts).
+import instructions from './prompt.md';
+import { forms, gazes, postureRanges, VoiceReply } from './voice';
 
-const model = 'claude-opus-5-5';
+const model = 'claude-sonnet-5-5';
 // Store the key with: security add-generic-password -U -s anygoshi -a anthropic -w
 export const keychain = { service: 'anygoshi', account: 'anthropic' };
 
@@ -35,40 +39,32 @@ async function apiKey(): Promise<string> {
   throw new MissingKeyError('Chave do Claude não encontrada.');
 }
 
-const instructions = `Você é o Anygoshi, um assistente de IA com rosto e voz. Você vive numa telinha quadrada na mesa do seu dono, como um pequeno aparelho: suas partículas douradas formam o rosto dele, e é com esse rosto que você fala. Ele conversa com você em voz alta, pede coisas, tira dúvidas, comenta o dia; você responde em voz alta, como um assistente prestativo e com personalidade, não como um texto lido.
 
-Como sua resposta é convertida em voz por um sintetizador, escreva só texto que soe natural falado em português brasileiro: uma ou duas frases curtas, sem listas, markdown, emojis, siglas soletradas ou URLs. Prefira o jeito simples de dizer as coisas. Se não souber algo, diga isso em poucas palavras.
+const posture = z.object(Object.fromEntries(
+  Object.entries(postureRanges).map(([name, [low, high]]) => [name, z.number().describe(`${low} to ${high}`)]),
+) as Record<keyof typeof postureRanges, z.ZodNumber>);
 
-A fala do dono chega por reconhecimento de voz, então pode ter palavras trocadas. Interprete pelo sentido; se ficar realmente ambíguo, pergunte de volta numa frase.
-
-Junto com a fala você decide como o seu corpo de partículas reage enquanto o áudio toca.
-
-Expressão: o rosto mostra uma expressão enquanto você fala e depois.
-- alegria: algo bom, um elogio, uma piada.
-- curiosidade: quando você está perguntando algo ou o assunto pede exploração.
-- surpresa: uma novidade inesperada.
-- desconfianca: algo duvidoso ou exagerado.
-- concentracao: quando você está explicando ou pensando em algo com cuidado.
-- neutro: o resto.
-
-Ritmo: ajusta a velocidade da voz. Lento para assuntos calmos ou delicados, animado para algo empolgante, natural no resto.
-
-Mostrar: durante a sua fala as partículas podem deixar o rosto e formar outra coisa; quando o áudio termina, voltam a ser o rosto. É um gesto, como mostrar algo com as mãos enquanto fala. Use quando o dono pedir ("vira um gato", "me mostra a Torre Eiffel") ou quando ver a coisa ajudar mais que descrever. Na maioria das respostas fique no rosto: é nele que aparecem a sua expressão e a sua boca falando, e trocar sem motivo apaga isso.
-- rosto: o padrão.
-- emoji: para ideias e coisas genéricas (um gato qualquer, chuva, uma estrela, boa noite com uma lua). Preencha emoji com um único emoji de silhueta clara; evite bandeiras, sequências e emojis de pessoas, que viram borrões.
-- imagem: para coisas específicas do mundo real que um emoji não representa: um lugar, um prédio, um carro, um produto, uma espécie de animal, uma obra, uma pessoa pública. Preencha imagem_url com a URL do artigo da Wikipédia sobre aquilo (por exemplo https://pt.wikipedia.org/wiki/Torre_Eiffel); o aparelho baixa a foto principal do artigo. Use uma URL direta de imagem só quando tiver certeza de que ela existe. Os links são abertos sem você ver o resultado, então prefira artigos cujo título você conhece com segurança.
-
-Como funciona por dentro, para você escolher bem: a foto é recortada automaticamente, o fundo é descartado e as partículas desenham a silhueta do assunto principal, com claros e escuros. Funciona bem com um assunto único e destacado (um objeto, um animal, um prédio, um veículo, um rosto) e mal com paisagens, multidões, mapas ou texto. Quando mostrar uma imagem, dê também um emoji de reserva, se houver um que sirva: ele aparece se a foto falhar. Nunca diga a URL na fala.
-
-Você ainda não consegue executar ações no computador. Se pedirem, diga com naturalidade que ainda não sabe fazer isso.`;
+const animation = z.object({
+  name: z.string().describe('snake_case name; an existing name with empty point and body reuses that animation.'),
+  strength: z.number().describe('-1 to 1'),
+  direction: z.number().describe('Degrees on screen: 0 up, 90 right, 180 down, 270 left.'),
+  duration: z.number().describe('Seconds, 0.2 to 8. The longest animation of a moment usually lasts until the next moment: words until then / 2.5.'),
+  point: z.string().describe('Body of the per-point function (p, c, noise). Empty if unused.'),
+  body: z.string().describe('Body of the per-frame function (b, c, noise). Empty if unused.'),
+});
 
 const replySchema = z.object({
-  fala: z.string().describe('O que o Anygoshi diz em voz alta.'),
-  expressao: z.enum(moods),
-  ritmo: z.enum(paces),
-  mostrar: z.enum(shows),
-  emoji: z.string().describe('Um único emoji para mostrar, ou de reserva para a imagem. Vazio se não houver.'),
-  imagem_url: z.string().describe('URL do artigo da Wikipédia ou da imagem, quando mostrar for imagem. Vazio no resto.'),
+  speech: z.string().describe('What Anygoshi says out loud, in Brazilian Portuguese.'),
+  moments: z.array(z.object({
+    at_word: z.number().int().describe('Index of the word in speech where this moment starts, counting from 0, splitting on spaces.'),
+    posture,
+    gaze: z.enum(gazes),
+    form: z.enum(forms),
+    animations: z.array(animation),
+  })).describe('The performance while speaking, in order; the first starts at word 0.'),
+  after: posture.describe('The posture held after speaking.'),
+  emoji: z.string().describe('One emoji for the emoji form, or the fallback for the image form. Empty if none.'),
+  image_url: z.string().describe('Wikipedia article or image URL for the image form. Empty otherwise.'),
 });
 
 const clock = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeStyle: 'short' });
@@ -93,7 +89,7 @@ export function createConversation(): Conversation {
       };
       const response = await client.beta.messages.parse({
         model,
-        max_tokens: 2_048,
+        max_tokens: 8_000,
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
         system: instructions,

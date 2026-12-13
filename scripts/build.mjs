@@ -1,6 +1,6 @@
 // Builds everything into dist/:
 //   main.js, preload.js, segment-worker.js   main process (Node, CommonJS)
-//   renderer/                                 page, bundle, styles, font, audio worklet
+//   renderer/                                 page, bundle, animation worker, styles, font, audio worklet
 //   anygoshi-voice                            native speech helper (macOS only)
 // and downloads the Pocket TTS voice binary into vendor/pocket-tts/ when missing.
 import { spawnSync } from 'node:child_process';
@@ -43,13 +43,14 @@ await build({
   packages: 'external',
   platform: 'node',
   format: 'cjs',
+  loader: { '.md': 'text' },
 });
 
 await build({
-  entryPoints: ['src/renderer/index.ts'],
+  entryPoints: ['src/renderer/index.ts', 'src/renderer/animation-worker.ts'],
   outdir: 'dist/renderer',
   bundle: true,
-  loader: { '.woff2': 'file' },
+  loader: { '.woff2': 'file', '.md': 'text' },
 });
 
 await mkdir('dist/renderer', { recursive: true });

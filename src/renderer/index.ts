@@ -1,4 +1,5 @@
 import './style.css';
+import { CameraDenied, watchFace } from './camera';
 import { Display } from './display';
 import { bindShortcuts, trackPointer } from './input';
 import { font } from './particles/composition';
@@ -27,10 +28,12 @@ async function start(): Promise<void> {
 
   const pointer = trackPointer(canvas, display);
   bindShortcuts(display);
-  bindVoiceControl(display);
-  // The clock shows while the portrait loads, and stays if there is no portrait on disk.
-  display.showClock();
-  void display.showPortrait();
+  const notify = bindVoiceControl(display);
+  display.showBeing();
+  watchFace(face => display.see(face)).catch(error => {
+    console.warn('Câmera indisponível.', error);
+    if (error instanceof CameraDenied) notify('Permita a câmera nos Ajustes do Mac para eu te olhar.');
+  });
   setInterval(() => display.tick(), 250);
   document.addEventListener('visibilitychange', () => display.tick());
 

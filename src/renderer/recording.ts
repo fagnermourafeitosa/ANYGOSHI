@@ -53,8 +53,14 @@ function toWav(chunks: Float32Array[]): ArrayBuffer {
   return data;
 }
 
-/** Records until the speaker pauses. Resolves with a 16 kHz mono WAV, or undefined if nobody spoke. */
-export async function listenUntilPause(onListening: () => void): Promise<ArrayBuffer | undefined> {
+/**
+ * Records until the speaker pauses. Resolves with a 16 kHz mono WAV, or undefined
+ * if nobody spoke. `onLevel` gets the loudness (RMS) of each captured chunk.
+ */
+export async function listenUntilPause(
+  onListening: () => void,
+  onLevel: (level: number) => void = () => {},
+): Promise<ArrayBuffer | undefined> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
   });
@@ -85,6 +91,9 @@ export async function listenUntilPause(onListening: () => void): Promise<ArrayBu
       capture.onprocessorerror = () => finish(new Error('Falha na captura de voz.'));
       capture.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
         chunks.push(data);
+        let energy = 0;
+        for (const sample of data) energy += sample * sample;
+        onLevel(Math.sqrt(energy / data.length));
         if (pause.add(data)) finish();
       };
     });

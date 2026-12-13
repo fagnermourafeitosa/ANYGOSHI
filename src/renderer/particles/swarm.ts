@@ -11,7 +11,7 @@ const clamp = (value: number) => Math.min(1, Math.max(0, value));
 const flightDuration = 1.65;
 const driftDuration = 2.2;
 
-class Particle implements Point {
+export class Particle implements Point {
   vx = 0;
   vy = 0;
   pushX = 0;

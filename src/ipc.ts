@@ -8,6 +8,7 @@ export const channels = {
   segment: 'segment:foreground',
   portraitFrame: 'portrait:frame',
   microphone: 'voice:microphone',
+  camera: 'presence:camera',
   turn: 'voice:turn',
   synthesize: 'voice:synthesize',
   reset: 'voice:reset',
@@ -22,6 +23,8 @@ export interface AnygoshiBridge {
   /** Reads a portrait PNG from `<userData>/portraits`, or undefined when it does not exist. */
   loadPortraitFrame(id: PortraitFrameId): Promise<Uint8Array<ArrayBuffer> | undefined>;
   requestMicrophone(): Promise<boolean>;
+  /** Asks macOS for the camera, used only to find where the person's face is. */
+  requestCamera(): Promise<boolean>;
   /** Transcribes a 16 kHz mono WAV and asks Claude for a reply. */
   converse(wav: ArrayBuffer): Promise<VoiceTurn>;
   /** Renders the reply's speech as WAV bytes. */

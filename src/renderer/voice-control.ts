@@ -1,8 +1,9 @@
 // The voice controls. Microphone: record until a pause, get the transcript and
-// Claude's reply from the main process, then speak it with the face (or a
-// transformation) moving along. New conversation: Claude forgets everything.
-// Text goes to the drawer that slides out under the device.
-import type { VoiceReply } from '../voice';
+// Claude's reply from the main process, then speak it while playing Claude's
+// score: postures, gazes, forms and the animations Claude wrote, timed to the words. New
+// conversation: Claude forgets everything. Text goes to the drawer that slides
+// out under the device.
+import type { Moment, VoiceReply } from '../voice';
 import type { Display } from './display';
 import { emojiForeground, Foreground, prepareForeground } from './particles/foreground';
 import { listenUntilPause } from './recording';
@@ -14,32 +15,56 @@ function singleEmoji(text: string): string | undefined {
   return first && /\p{Extended_Pictographic}/u.test(first.segment) ? first.segment : undefined;
 }
 
-/**
- * What to turn into while speaking, per the reply: a real picture cut out of
- * its background, or an emoji (also the fallback when the picture fails).
- * Undefined means staying as the face.
- */
-async function prepareForm(reply: VoiceReply): Promise<{ form: Foreground; label: string } | undefined> {
-  if (reply.mostrar === 'rosto') return undefined;
-  if (reply.mostrar === 'imagem' && reply.imagem_url) {
+type Form = { form: Foreground; label: string };
+
+// How long an emoji or picture stays before the body comes back: about 1.7 s for
+// the particles to gather, and time to recognize it.
+const minFormMs = 4_000;
+
+/** The reply's picture, cut out of its background, or undefined when it fails. */
+async function preparePicture(url: string): Promise<Form | undefined> {
+  if (!url) return undefined;
+  try {
+    const bytes = await window.anygoshi.fetchImage(url);
+    if (!bytes) return undefined;
+    const bitmap = await createImageBitmap(new Blob([bytes]));
     try {
-      const bytes = await window.anygoshi.fetchImage(reply.imagem_url);
-      if (bytes) {
-        const bitmap = await createImageBitmap(new Blob([bytes]));
-        try {
-          const form = await prepareForeground(bitmap);
-          if (form) return { form, label: 'imagem' };
-        } finally {
-          bitmap.close();
-        }
-      }
-    } catch (error) {
-      console.warn('Não foi possível usar a imagem.', reply.imagem_url, error);
+      const form = await prepareForeground(bitmap);
+      return form ? { form, label: 'imagem' } : undefined;
+    } finally {
+      bitmap.close();
     }
+  } catch (error) {
+    console.warn('Não foi possível usar a imagem.', url, error);
+    return undefined;
   }
-  const emoji = singleEmoji(reply.emoji);
+}
+
+function emojiForm(text: string): Form | undefined {
+  const emoji = singleEmoji(text);
   const form = emoji && emojiForeground(emoji);
   return form ? { form, label: emoji } : undefined;
+}
+
+/**
+ * Where each word starts, as a fraction of the speech (0–1), weighted by length.
+ * The same timing drives the score and the words in the drawer.
+ */
+function wordStarts(text: string): { words: string[]; starts: number[] } {
+  const words = text.split(/\s+/).filter(Boolean);
+  const total = Math.max(1, words.reduce((sum, word) => sum + word.length + 1, 0));
+  let before = 0;
+  const starts = words.map(word => ((before += word.length + 1) - word.length - 1) / total);
+  return { words, starts };
+}
+
+/** The score in order, always starting at the first word. */
+function score(reply: VoiceReply): Moment[] {
+  const moments = (Array.isArray(reply.moments) ? reply.moments : [])
+    .filter(moment => moment && typeof moment.at_word === 'number' && moment.posture)
+    .sort((a, b) => a.at_word - b.at_word);
+  if (moments.length && moments[0].at_word > 0) moments.unshift({ ...moments[0], at_word: 0, animations: [], form: 'body' });
+  return moments;
 }
 
 function drawer(device: HTMLElement) {
@@ -68,14 +93,11 @@ function drawer(device: HTMLElement) {
     reveal(text: string): (progress: number) => void {
       open();
       line.textContent = '';
-      const words = text.split(/\s+/).filter(Boolean);
-      const total = words.reduce((sum, word) => sum + word.length + 1, 0);
-      // A word appears when the speech reaches it, weighted by length.
-      let before = 0;
-      const starts = words.map(word => (before += word.length + 1) - word.length - 1);
+      // A word appears when the speech reaches it.
+      const { words, starts } = wordStarts(text);
       let shown = 0;
       return progress => {
-        while (shown < words.length && starts[shown] / total <= progress + 0.04) {
+        while (shown < words.length && starts[shown] <= progress + 0.04) {
           const word = document.createElement('span');
           word.className = 'word';
           word.textContent = words[shown++];
@@ -95,7 +117,8 @@ function drawer(device: HTMLElement) {
   };
 }
 
-export function bindVoiceControl(display: Display): void {
+/** Wires the buttons. Returns `notify`, which shows a short message in the drawer. */
+export function bindVoiceControl(display: Display): (message: string) => void {
   const device = document.querySelector<HTMLElement>('.device')!;
   const microphone = device.querySelector<HTMLButtonElement>('#voice-button')!;
   const reset = device.querySelector<HTMLButtonElement>('#reset-button')!;
@@ -118,25 +141,58 @@ export function bindVoiceControl(display: Display): void {
   }
 
   async function speak(reply: VoiceReply): Promise<void> {
-    let face = Promise.resolve();
-    if (reply.mostrar !== 'rosto' || display.hasPortrait) display.setExpression(reply.expressao);
-    else face = display.showPortrait(reply.expressao);
-    const [speech, shape] = await Promise.all([window.anygoshi.synthesize(reply), prepareForm(reply), face]);
+    const moments = score(reply);
+    const uses = (form: string) => moments.some(moment => moment.form === form);
+    if (!display.showingBeing) display.showBeing();
+    const [speech, picture] = await Promise.all([
+      window.anygoshi.synthesize(reply),
+      uses('image') ? preparePicture(reply.image_url) : undefined,
+    ]);
+    const emoji = emojiForm(reply.emoji);
 
-    const transformed = shape ? display.transformInto(shape.form, shape.label) : false;
-    // Nothing to turn into after all: make sure the face is there to speak.
-    if (!shape && !display.hasPortrait) await display.showPortrait(reply.expressao);
-    const reveal = text.reveal(reply.fala);
+    const { starts } = wordStarts(reply.speech);
+    let next = 0;
+    let shape = 'body';
+    // When the particles became something else: a form needs time to gather and be recognized.
+    let shapedAt = 0;
+    function play(moment: Moment): void {
+      display.perform(moment.posture, moment.gaze);
+      if (moment.form !== shape) {
+        if (moment.form === 'body') {
+          display.showBeing();
+          shape = 'body';
+        } else {
+          // A picture that failed falls back to the emoji, and the other way around.
+          const form = moment.form === 'image' ? picture ?? emoji : emoji ?? picture;
+          if (form && display.transformInto(form.form, form.label)) {
+            shape = moment.form;
+            shapedAt = performance.now();
+          }
+        }
+      }
+      // Body animations only play while the particles are the body.
+      if (shape === 'body') for (const animation of moment.animations ?? []) display.animate(animation);
+    }
+
+    const reveal = text.reveal(reply.speech);
+    display.setActivity('speaking');
     state('speaking', 'Falando');
     device.classList.add('speaking');
     try {
       await playSpeech(speech, (level, progress) => {
+        while (next < moments.length && (starts[moments[next].at_word] ?? 1) <= progress) {
+          // A form that just appeared stays until it can be seen; the next moment waits for it.
+          if (shape !== 'body' && moments[next].form !== shape && performance.now() - shapedAt < minFormMs) break;
+          play(moments[next++]);
+        }
         display.setSpeech(level);
         reveal(progress);
       });
     } finally {
       device.classList.remove('speaking');
-      if (transformed) await display.showPortrait(reply.expressao);
+      display.setActivity('idle');
+      if (shape !== 'body') display.showBeing();
+      if (reply.after) display.perform(reply.after);
     }
     text.close(3);
   }
@@ -149,10 +205,18 @@ export function bindVoiceControl(display: Display): void {
         notify('Permita o microfone nos Ajustes do Mac.');
         return;
       }
-      const wav = await listenUntilPause(() => {
-        state('listening', 'Ouvindo');
-        text.say('ouvindo…');
-      });
+      if (!display.showingBeing) display.showBeing();
+      let wav: ArrayBuffer | undefined;
+      try {
+        wav = await listenUntilPause(() => {
+          state('listening', 'Ouvindo');
+          display.setActivity('listening');
+          text.say('ouvindo…');
+        }, level => display.hear(level));
+      } finally {
+        display.hear(undefined);
+        display.setActivity('idle');
+      }
       if (!wav) {
         notify('Não ouvi nada. Tente de novo.');
         return;
@@ -160,18 +224,24 @@ export function bindVoiceControl(display: Display): void {
 
       state('thinking', 'Pensando');
       text.say('pensando…');
-      display.setExpression('concentracao');
-      const { transcript, reply, notice } = await window.anygoshi.converse(wav);
+      display.setActivity('thinking');
+      let turn: Awaited<ReturnType<typeof window.anygoshi.converse>>;
+      try {
+        turn = await window.anygoshi.converse(wav);
+      } finally {
+        display.setActivity('idle');
+      }
+      const { transcript, reply, notice } = turn;
       if (reply) {
         await speak(reply);
       } else {
-        display.setExpression('neutro');
+        display.relax();
         notify(notice ?? `Ouvi: ${transcript}`);
       }
     } catch (error) {
       const permissionDenied = error instanceof DOMException && error.name === 'NotAllowedError';
       notify(permissionDenied ? 'Permita o microfone nos Ajustes do Mac.' : 'Não foi possível processar a fala.');
-      display.setExpression('neutro');
+      display.relax();
       console.warn('Falha no turno de voz.', error);
     } finally {
       state('idle', 'Falar');
@@ -181,7 +251,9 @@ export function bindVoiceControl(display: Display): void {
 
   reset.addEventListener('click', async () => {
     await window.anygoshi.resetConversation();
-    display.setExpression('neutro');
+    display.relax();
+    display.forgetAnimations();
     notify('Conversa nova.');
   });
+  return notify;
 }

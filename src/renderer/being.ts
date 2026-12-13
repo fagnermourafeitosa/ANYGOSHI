@@ -1,0 +1,563 @@
+// Anygoshi's own body: a neural network in a sphere, with two eyes in front.
+// Everything is made of the swarm's particles, computed every frame: a few
+// hundred are nodes, most sit along the links between them, and pulses of light
+// run along those links.
+//
+// Two layers drive it:
+//   - reflexes, here, every frame: breathing, blinking, looking around, looking
+//     at the person (camera) or the pointer, rippling with the voice it hears
+//     and pulsing with its own speech;
+//   - intent, from Claude: each reply carries a score of postures, gazes and
+//     animations timed to its words. The animations are code Claude writes; they
+//     run in a worker (see animation-host.ts) that deforms the projected nodes
+//     and moves the body as a whole.
+import { createNoise3D } from 'simplex-noise';
+import { type Animation, type Gaze, type Posture, postureRanges } from '../voice';
+import { AnimationHost } from './animation-host';
+import type { Point } from './particles/shape';
+import type { Particle } from './particles/swarm';
+
+const noise = createNoise3D();
+const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low, value));
+const approach = (current: number, target: number, dt: number, time: number) =>
+  current + (target - current) * (1 - Math.exp(-dt / time));
+const smoothstep = (low: number, high: number, value: number) => {
+  const t = clamp((value - low) / (high - low));
+  return t * t * (3 - 2 * t);
+};
+
+export type Activity = 'idle' | 'listening' | 'thinking' | 'speaking';
+
+/** Where the person's face is in the camera image, normalized to 0–1. */
+export interface SeenFace {
+  x: number;
+  y: number;
+  size: number;
+}
+
+/** Neutral posture. Its meaning, value by value, is in the prompt. */
+const rest: Posture = {
+  size: 1, energy: 0.25, stretch: 1, glow: 0.6, spin: 0.22, pulses: 3, bounce: 0, tilt: 0,
+  eyeOpen: 1, eyeSize: 1, eyeSmile: 0, eyeSlant: 0, asymmetry: 0,
+};
+
+/** Directed gazes, in the same units as looking at the pointer (-1 to 1). */
+const gazeTargets: Record<Exclude<Gaze, 'you'>, [number, number]> = {
+  up: [0, -0.75], down: [0, 0.7], left: [-0.8, 0], right: [0.8, 0],
+  up_left: [-0.6, -0.65], up_right: [0.6, -0.65], vacant: [0.25, 0.35],
+};
+
+const activityShifts: Record<Activity, Partial<Posture>> = {
+  idle: {},
+  listening: { size: 0.03, energy: 0.1, pulses: 2, eyeOpen: 0.12 },
+  thinking: { energy: 0.2, spin: 0.7, pulses: 16, glow: -0.05, eyeOpen: -0.15 },
+  speaking: { energy: 0.1 },
+};
+
+const nodeCount = 170;
+const eyeParticles = 380;
+const bodyRadius = 82;
+const blinkDuration = 0.16;
+const pulseSpeed = 2.2;
+// Particles thrown off as sparks fly free for a while, then the springs pull them back.
+const sparkDrag = 1.1;
+const sparkGravity = 70;
+// Targets ease into this radius around the center instead of piling on the screen's edge.
+const softEdge = 118;
+const softRoom = 24;
+// The screen is tiny: each posture value is exaggerated on its way to the pixels, or it would not show.
+const amplify = (value: number, neutral: number, gain: number) => neutral + (value - neutral) * gain;
+
+/** Pulls a point that would leave the screen back inside a circle, softly. */
+const softLimit = (x: number, y: number): [number, number] => {
+  const size = Math.hypot(x, y);
+  if (size <= softEdge) return [x, y];
+  const limited = softEdge + softRoom * Math.tanh((size - softEdge) / softRoom);
+  return [x * limited / size, y * limited / size];
+};
+
+/** Nodes spread over a slightly irregular sphere, linked to their near neighbors. */
+function buildNetwork() {
+  const nodes = new Float32Array(nodeCount * 3);
+  for (let i = 0; i < nodeCount; i++) {
+    const y = 1 - 2 * (i + 0.5) / nodeCount;
+    const ring = Math.sqrt(1 - y * y);
+    const angle = i * 2.399963;
+    const radius = 0.86 + Math.random() * 0.18;
+    nodes.set([Math.cos(angle) * ring * radius, y * radius, Math.sin(angle) * ring * radius], i * 3);
+  }
+  const links: [number, number][] = [];
+  for (let a = 0; a < nodeCount; a++) {
+    for (let b = a + 1; b < nodeCount; b++) {
+      const dx = nodes[a * 3] - nodes[b * 3];
+      const dy = nodes[a * 3 + 1] - nodes[b * 3 + 1];
+      const dz = nodes[a * 3 + 2] - nodes[b * 3 + 2];
+      if (dx * dx + dy * dy + dz * dz < 0.095) links.push([a, b]);
+    }
+  }
+  return { nodes, links };
+}
+
+export class Being {
+  private readonly posture: Posture = { ...rest };
+  private readonly pose: Posture = { ...rest };
+  private directedGaze?: Exclude<Gaze, 'you'>;
+  private activity: Activity = 'idle';
+  private time = 0;
+  private spinAngle = 0;
+  private arrival = 0;
+  private readonly animations = new AnimationHost();
+
+  private gazeX = 0;
+  private gazeY = 0;
+  private lookX = 0;
+  private lookY = 0;
+  private untilGlance = 1;
+  private face?: SeenFace & { seen: number };
+
+  private untilBlink = 1.5 + Math.random() * 2;
+  private blinkTime = -1;
+  private blinkAgain = false;
+
+  private speech?: number;
+  private speechLoudest = 0.05;
+  private voice = 0;
+  private voicePeak = 0;
+  // A short kick on each stressed syllable of its own speech: it nods along as it talks.
+  private beat = 0;
+  private heard?: number;
+  private heardLoudest = 0.02;
+  private hearing = 0;
+
+  private readonly network = buildNetwork();
+  // Screen position and depth (0 back, 1 front) of each node, every frame.
+  private readonly nodeX = new Float32Array(nodeCount);
+  private readonly nodeY = new Float32Array(nodeCount);
+  private readonly nodeDepth = new Float32Array(nodeCount);
+  private readonly nodeGlow = new Float32Array(nodeCount).fill(1);
+  // Where the pulse on each link is (0–1), or -1 when there is none.
+  private readonly pulse: Float32Array;
+  private pulseDebt = 0;
+
+  // Fixed per particle: an eye point (u, v in the unit disk), a node (u = index),
+  // or a spot along a link (u = link, v = position along it).
+  private readonly role: Uint8Array;
+  private readonly u: Float32Array;
+  private readonly v: Float32Array;
+  private readonly stiffness: Float32Array;
+  // Per particle: where it sits on the ring, and until when it flies free as a spark.
+  private readonly ringAngle: Float32Array;
+  private readonly ringLift: Float32Array;
+  private readonly freeUntil: Float32Array;
+  private readonly freeLife: Float32Array;
+
+  constructor(private readonly particles: Particle[], private readonly width: number, private readonly height: number) {
+    const count = particles.length;
+    this.pulse = new Float32Array(this.network.links.length).fill(-1);
+    this.role = new Uint8Array(count);
+    this.u = new Float32Array(count);
+    this.v = new Float32Array(count);
+    this.stiffness = new Float32Array(count);
+    this.ringAngle = Float32Array.from({ length: count }, () => Math.random() * Math.PI * 2);
+    this.ringLift = Float32Array.from({ length: count }, () => (Math.random() - 0.5) * 0.12);
+    this.freeUntil = new Float32Array(count);
+    this.freeLife = new Float32Array(count).fill(1);
+    for (let i = 0; i < count; i++) {
+      if (i < eyeParticles * 2) {
+        // A uniform point in the unit disk: the eye reads as one solid shape.
+        const angle = Math.random() * Math.PI * 2;
+        const radius = Math.sqrt(Math.random());
+        this.u[i] = Math.cos(angle) * radius;
+        this.v[i] = Math.sin(angle) * radius;
+        this.stiffness[i] = 300 + Math.random() * 120;
+      } else if (i < eyeParticles * 2 + nodeCount) {
+        this.role[i] = 1;
+        this.u[i] = i - eyeParticles * 2;
+        this.stiffness[i] = 90 + Math.random() * 40;
+      } else {
+        this.role[i] = 2;
+        this.u[i] = Math.floor(Math.random() * this.network.links.length);
+        this.v[i] = 0.08 + Math.random() * 0.84;
+        this.stiffness[i] = 60 + Math.random() * 50;
+      }
+    }
+  }
+
+  /** Called when the body forms again, so particles gather softly instead of snapping. */
+  enter(): void {
+    this.arrival = 0;
+  }
+
+  /** The posture to ease toward. Every value is clamped to its range. */
+  setPose(posture: Posture): void {
+    for (const name of Object.keys(postureRanges) as (keyof Posture)[]) {
+      const value = posture?.[name];
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      const [low, high] = postureRanges[name];
+      this.pose[name] = clamp(value, low, high);
+    }
+  }
+
+  /** Back to the neutral posture, looking at the person. */
+  relax(): void {
+    Object.assign(this.pose, rest);
+    this.directedGaze = undefined;
+  }
+
+  /** Runs an animation Claude wrote (or one it named) on top of everything else. */
+  animate(animation: Animation): void {
+    this.animations.start(animation);
+  }
+
+  /** Stops every animation, as when the body turns into something else. */
+  stopAnimations(): void {
+    this.animations.stop();
+    this.freeUntil.fill(0);
+  }
+
+  /** Forgets the animations Claude named in this conversation. */
+  forgetAnimations(): void {
+    this.animations.reset();
+  }
+
+  /** Where to look: at the person ("you"), or in a direction. */
+  lookTo(gaze: Gaze): void {
+    this.directedGaze = gaze in gazeTargets ? gaze as Exclude<Gaze, 'you'> : undefined;
+  }
+
+  setActivity(activity: Activity): void {
+    this.activity = activity;
+  }
+
+  /** Loudness of its own speech right now, or undefined when silent. */
+  setSpeech(level: number | undefined): void {
+    this.speech = level;
+    if (level !== undefined) this.speechLoudest = Math.max(level, this.speechLoudest * 0.997, 0.02);
+  }
+
+  /** Loudness of the person's voice while listening, or undefined when not listening. */
+  hear(level: number | undefined): void {
+    this.heard = level;
+    if (level !== undefined) this.heardLoudest = Math.max(level, this.heardLoudest * 0.995, 0.01);
+  }
+
+  /** The person's face from the camera, or undefined when nobody is in view. */
+  see(face: SeenFace | undefined): void {
+    if (face) this.face = { ...face, seen: this.time };
+  }
+
+  step(dt: number, pointer: Point | undefined, reducedMotion: boolean): void {
+    this.time += dt;
+    this.arrival = Math.min(1, this.arrival + dt / 1.4);
+    this.ease(dt, reducedMotion);
+    this.look(dt, pointer);
+    this.blink(dt);
+
+    const target = this.speech === undefined ? 0 : clamp(this.speech / this.speechLoudest);
+    this.voice = approach(this.voice, target, dt, target > this.voice ? 0.03 : 0.09);
+    const heard = this.heard === undefined ? 0 : clamp(this.heard / this.heardLoudest);
+    this.hearing = approach(this.hearing, heard, dt, heard > this.hearing ? 0.04 : 0.15);
+
+    // Syllables fire pulses: its own voice outward, the person's voice inward.
+    this.beat *= Math.exp(-dt / 0.12);
+    if (this.voice > this.voicePeak + 0.25) {
+      this.fire(3);
+      this.beat = Math.min(1, this.beat + this.voice);
+    }
+    this.voicePeak = Math.max(this.voice, this.voicePeak - dt * 2);
+    this.pulseDebt += dt * (this.posture.pulses + this.hearing * 14);
+    if (this.pulseDebt >= 1) this.fire(Math.floor(this.pulseDebt));
+    this.pulseDebt %= 1;
+    for (let link = 0; link < this.pulse.length; link++) {
+      if (this.pulse[link] < 0) continue;
+      this.pulse[link] += dt * pulseSpeed;
+      if (this.pulse[link] > 1) this.pulse[link] = -1;
+    }
+
+    for (const [amount, direction] of this.animations.sparks.splice(0)) this.throwSparks(amount, direction);
+    this.move(dt);
+  }
+
+  /** Throws link particles off the body, mostly toward `direction` (degrees, 0 up). */
+  private throwSparks(amount: number, direction: number): void {
+    const angle = direction * Math.PI / 180;
+    const biasX = Math.sin(angle);
+    const biasY = -Math.cos(angle);
+    const centerX = this.width / 2;
+    const centerY = this.height / 2;
+    const first = eyeParticles * 2 + nodeCount;
+    for (let n = Math.round(900 * amount); n > 0; n--) {
+      const i = first + Math.floor(Math.random() * (this.particles.length - first));
+      const particle = this.particles[i];
+      const away = Math.atan2(particle.y - centerY, particle.x - centerX);
+      let x = Math.cos(away) + biasX * 1.3;
+      let y = Math.sin(away) + biasY * 1.3;
+      const length = Math.hypot(x, y) || 1;
+      const speed = (110 + Math.random() * 230) * (0.5 + 0.5 * amount);
+      x = x / length + (Math.random() - 0.5) * 0.5;
+      y = y / length + (Math.random() - 0.5) * 0.5;
+      particle.vx = x * speed;
+      particle.vy = y * speed;
+      this.freeLife[i] = 1.6 + Math.random() * 1.2;
+      this.freeUntil[i] = this.time + this.freeLife[i];
+    }
+  }
+
+  private fire(count: number): void {
+    for (let i = 0; i < count; i++) {
+      const link = Math.floor(Math.random() * this.pulse.length);
+      if (this.pulse[link] < 0) this.pulse[link] = 0;
+    }
+  }
+
+  private ease(dt: number, reducedMotion: boolean): void {
+    const shift = activityShifts[this.activity];
+    for (const key of Object.keys(rest) as (keyof Posture)[]) {
+      let goal = this.pose[key] + (shift[key] ?? 0);
+      if (reducedMotion && (key === 'energy' || key === 'spin' || key === 'bounce' || key === 'pulses')) goal = 0;
+      this.posture[key] = approach(this.posture[key], goal, dt, 0.4);
+    }
+    this.spinAngle += this.posture.spin * dt;
+  }
+
+  /** Picks where the eyes point: the pointer, the person, a thought, or around. */
+  private look(dt: number, pointer: Point | undefined): void {
+    const halfWidth = this.width / 2;
+    const halfHeight = this.height / 2;
+    const recentFace = this.face && this.time - this.face.seen < 1 ? this.face : undefined;
+    this.untilGlance -= dt;
+
+    if (this.activity === 'thinking') {
+      // Looking up and aside, as if recalling something.
+      if (this.untilGlance <= 0) {
+        this.lookX = (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.4);
+        this.lookY = -0.55 - Math.random() * 0.3;
+        this.untilGlance = 0.7 + Math.random() * 1.2;
+      }
+    } else if (this.directedGaze) {
+      // Claude chose where to look; small drifts keep it from freezing.
+      const [x, y] = gazeTargets[this.directedGaze];
+      if (this.untilGlance <= 0) this.untilGlance = 0.5 + Math.random();
+      this.lookX = x + Math.sin(this.time * 1.7) * 0.04;
+      this.lookY = y + Math.cos(this.time * 1.3) * 0.03;
+    } else if (pointer) {
+      this.lookX = clamp((pointer.x - halfWidth) / halfWidth * 1.3, -1, 1);
+      this.lookY = clamp((pointer.y - halfHeight) / halfHeight * 1.3, -1, 1);
+    } else if (recentFace) {
+      // The camera faces the person, so their right is the image's left.
+      const jitter = this.untilGlance <= 0;
+      if (jitter) this.untilGlance = 0.6 + Math.random();
+      const microX = jitter ? (Math.random() - 0.5) * 0.08 : 0;
+      const microY = jitter ? (Math.random() - 0.5) * 0.06 : 0;
+      this.lookX = clamp((0.5 - recentFace.x) * 2.6 + microX, -1, 1);
+      this.lookY = clamp((recentFace.y - 0.42) * 2.2 + microY, -1, 1);
+    } else if (this.untilGlance <= 0) {
+      const center = Math.random() < 0.4;
+      this.lookX = center ? 0 : (Math.random() - 0.5) * 1.4;
+      this.lookY = center ? 0 : (Math.random() - 0.5) * 0.8;
+      this.untilGlance = 1.2 + Math.random() * 2.8;
+    }
+
+    const jump = Math.hypot(this.lookX - this.gazeX, this.lookY - this.gazeY);
+    // Big eye movements often come with a blink.
+    if (jump > 0.6 && this.blinkTime < 0 && Math.random() < dt * 8) this.startBlink();
+    this.gazeX = approach(this.gazeX, this.lookX, dt, 0.05);
+    this.gazeY = approach(this.gazeY, this.lookY, dt, 0.05);
+  }
+
+  private startBlink(): void {
+    this.blinkTime = 0;
+    this.blinkAgain = Math.random() < 0.15;
+  }
+
+  private blink(dt: number): void {
+    if (this.blinkTime >= 0) {
+      this.blinkTime += dt;
+      if (this.blinkTime >= blinkDuration) {
+        this.blinkTime = -1;
+        this.untilBlink = this.blinkAgain ? 0.1 : 2 + Math.random() * 4.5;
+        this.blinkAgain = false;
+      }
+    } else if ((this.untilBlink -= dt) <= 0) {
+      this.startBlink();
+    }
+  }
+
+  private move(dt: number): void {
+    const p = this.posture;
+    const t = this.time;
+    // What Claude's animations do this frame (from the worker, one frame late).
+    const motion = this.animations.body;
+    const offsets = this.animations.offsets;
+    const breath = 0.5 - 0.5 * Math.cos(Math.PI * 2 * t / 4.8);
+    const beat = this.beat;
+    const scale = amplify(p.size, 1, 2.2) * motion.scale;
+    const stretch = amplify(p.stretch, 1, 2.2);
+    const radius = bodyRadius * scale * (1 + 0.03 * breath + 0.08 * this.voice + 0.06 * beat + 0.04 * this.hearing);
+    // Keep the widest posture inside the screen.
+    const radiusX = Math.min(112, radius / Math.sqrt(stretch));
+    const radiusY = Math.min(112, radius * Math.sqrt(stretch));
+    const hop = Math.abs(Math.sin(t * 5.2)) * p.bounce * 16;
+    const centerX = this.width / 2 + this.gazeX * 4 + motion.x;
+    const centerY = this.height / 2 + 6 - breath * 1.5 - hop + this.gazeY * 3 + beat * 5 + motion.y;
+    const tilt = p.tilt * 1.8 + motion.roll + Math.sin(t * 0.5) * 0.06 * p.energy + this.voice * Math.sin(t * 2.1) * 0.05;
+    const cos = Math.cos(tilt);
+    const sin = Math.sin(tilt);
+
+    // The network turns on its own and leans toward where it looks.
+    const turn = motion.yaw;
+    const yaw = this.spinAngle + this.gazeX * 0.45 + turn;
+    const pitch = this.gazeY * 0.35 + Math.sin(t * 0.23) * 0.12 + beat * 0.35;
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
+    const { nodes, links } = this.network;
+    // Projected points for the animation worker: every node, then the two eye centers.
+    const points = new Float32Array((nodeCount + 2) * 4);
+    for (let n = 0; n < nodeCount; n++) {
+      let x = nodes[n * 3];
+      let y = nodes[n * 3 + 1];
+      let z = nodes[n * 3 + 2];
+      const swell = 1 + p.energy * 0.28 * noise(x * 1.4, y * 1.4, z * 1.4 + t * (0.4 + p.energy))
+        + this.hearing * 0.12 * noise(x * 3, y * 3, t * 3) + this.voice * 0.1 * noise(x * 2, y * 2, t * 4);
+      x *= swell;
+      y *= swell;
+      z *= swell;
+      const rx = x * cy + z * sy;
+      const rz = -x * sy + z * cy;
+      const ry = y * cp - rz * sp;
+      const depth = y * sp + rz * cp;
+      const perspective = 2.6 / (2.6 - depth);
+      const px = rx * perspective;
+      const py = ry * perspective;
+      points.set([px, py, clamp(depth, -1, 1), n], n * 4);
+      this.nodeX[n] = (px + (offsets ? offsets[n * 3] : 0)) * radiusX;
+      this.nodeY[n] = (py + (offsets ? offsets[n * 3 + 1] : 0)) * radiusY;
+      this.nodeGlow[n] = offsets ? offsets[n * 3 + 2] : 1;
+      this.nodeDepth[n] = clamp((depth + 1.05) / 2.1);
+    }
+
+    const closed = this.blinkTime >= 0 ? Math.sin(Math.PI * this.blinkTime / blinkDuration) ** 0.7 : 0;
+    const eyeSize = amplify(p.eyeSize, 1, 2);
+    const eyeRadiusX = 0.12 * radiusX * eyeSize;
+    const eyeRadiusY = 0.17 * radiusY * eyeSize * (1 + beat * 0.12);
+    const eyes = [-1, 1].map((side, index) => {
+      // The eyes sit on the front of the sphere; a turn carries them around the back.
+      const around = Math.asin(side * 0.34) + turn;
+      const facing = smoothstep(-0.15, 0.35, Math.cos(around));
+      const baseX = Math.sin(around) + this.gazeX * 0.2 * facing;
+      const baseY = -0.05 + this.gazeY * 0.15;
+      const slot = nodeCount + index;
+      points.set([baseX, baseY, 1, -1], slot * 4);
+      const opening = side === 1 ? motion.eyeRight : motion.eyeLeft;
+      return {
+        // Left eye first, in screen terms.
+        x: (baseX + (offsets ? offsets[slot * 3] : 0)) * radiusX,
+        y: (baseY + (offsets ? offsets[slot * 3 + 1] : 0)) * radiusY,
+        facing,
+        open: Math.max(0.04, facing * opening * p.eyeOpen * (1 - closed) * (1 - Math.max(0, side * p.asymmetry) * 0.45)),
+        angle: -side * p.eyeSlant * 0.75,
+      };
+    });
+    this.animations.frame(t, points);
+
+    // Part of the links can leave the body to orbit it as a ring.
+    const ring = clamp(motion.ring);
+    const ringTurn = motion.ringTilt * Math.PI / 180;
+    const ringCos = Math.cos(ringTurn);
+    const ringSin = Math.sin(ringTurn);
+
+    const gather = 0.12 + 0.88 * this.arrival;
+    const response = 1 - Math.exp(-14 * dt);
+    const glow = Math.max(0.2, 0.6 + 0.6 * p.glow) * motion.glow;
+
+    for (let i = 0; i < this.particles.length; i++) {
+      const particle = this.particles[i];
+      const flying = this.freeUntil[i] - this.time;
+      if (flying > 0) {
+        // A spark: flies on its own, slowing and falling, fading as it goes and vanishing at the edge.
+        particle.vx *= Math.exp(-sparkDrag * dt);
+        particle.vy = particle.vy * Math.exp(-sparkDrag * dt) + sparkGravity * dt;
+        particle.x = clamp(particle.x + particle.vx * dt, 0, this.width - 0.001);
+        particle.y = clamp(particle.y + particle.vy * dt, 0, this.height - 0.001);
+        const out = Math.hypot(particle.x - this.width / 2, particle.y - this.height / 2) > softEdge + softRoom * 0.5;
+        const light = out ? 0 : 0.2 + 0.8 * flying / this.freeLife[i];
+        particle.intensity += (light - particle.intensity) * (out ? 1 - Math.exp(-30 * dt) : response);
+        particle.radiusScale += (0.9 - particle.radiusScale) * response;
+        continue;
+      }
+      let localX: number;
+      let localY: number;
+      let brightness: number;
+      let size: number;
+      const role = this.role[i];
+
+      if (role === 0) {
+        const eye = eyes[i < eyeParticles ? 0 : 1];
+        const u = this.u[i];
+        const x = u * eyeRadiusX;
+        const y = this.v[i] * eyeRadiusY * eye.open - p.eyeSmile * (1 - u * u) * eyeRadiusY * 1.1;
+        const ec = Math.cos(eye.angle);
+        const es = Math.sin(eye.angle);
+        localX = eye.x + x * ec - y * es;
+        localY = eye.y + x * es + y * ec;
+        brightness = eye.facing;
+        size = 1.3;
+      } else {
+        let depth: number;
+        let lit = 0;
+        if (role === 1) {
+          const n = this.u[i];
+          localX = this.nodeX[n];
+          localY = this.nodeY[n];
+          depth = this.nodeDepth[n];
+          brightness = (0.25 + 0.75 * depth * depth) * glow * this.nodeGlow[n];
+          size = 0.9 + 1.1 * depth;
+        } else {
+          const link = this.u[i];
+          const [a, b] = links[link];
+          const s = this.v[i];
+          localX = this.nodeX[a] + (this.nodeX[b] - this.nodeX[a]) * s;
+          localY = this.nodeY[a] + (this.nodeY[b] - this.nodeY[a]) * s;
+          depth = this.nodeDepth[a] + (this.nodeDepth[b] - this.nodeDepth[a]) * s;
+          const at = this.pulse[link];
+          if (at >= 0) lit = Math.max(0, 1 - Math.abs(at - s) * 7);
+          const nodeGlow = this.nodeGlow[a] + (this.nodeGlow[b] - this.nodeGlow[a]) * s;
+          brightness = ((0.05 + 0.3 * depth * depth) * glow + lit * (0.5 + 0.5 * depth)) * nodeGlow;
+          size = 0.55 + 0.5 * depth + lit * 0.5;
+          if (ring > 0 && i % 3 === 0) {
+            const angle = this.ringAngle[i] + t * 1.4;
+            const front = Math.sin(angle);
+            const rx = Math.cos(angle) * 1.5 * radius;
+            const ry = (front * 0.38 + this.ringLift[i]) * radius;
+            localX += (rx * ringCos - ry * ringSin - localX) * ring;
+            localY += (rx * ringSin + ry * ringCos - localY) * ring;
+            depth += ((front + 1) / 2 - depth) * ring;
+            brightness += ((0.15 + 0.6 * depth) * glow - brightness) * ring;
+          }
+        }
+        brightness += this.voice * 0.25 * depth;
+        // Dark sockets around the eyes make them read; they stay while blinking.
+        for (const eye of eyes) {
+          const dx = (localX - eye.x) / (eyeRadiusX * 1.7);
+          const dy = (localY - eye.y) / (eyeRadiusY * 1.5);
+          brightness *= 1 - eye.facing * 0.95 * (1 - smoothstep(0.6, 1, Math.hypot(dx, dy)));
+        }
+      }
+
+      const [offsetX, offsetY] = softLimit(
+        centerX - this.width / 2 + localX * cos - localY * sin,
+        centerY - this.height / 2 + localX * sin + localY * cos,
+      );
+      const k = this.stiffness[i] * gather;
+      const damping = 2 * Math.sqrt(k) * (role === 0 ? 0.9 : 0.8);
+      particle.vx += (k * (this.width / 2 + offsetX - particle.x) - damping * particle.vx) * dt;
+      particle.vy += (k * (this.height / 2 + offsetY - particle.y) - damping * particle.vy) * dt;
+      particle.x = clamp(particle.x + particle.vx * dt, 0, this.width - 0.001);
+      particle.y = clamp(particle.y + particle.vy * dt, 0, this.height - 0.001);
+      particle.intensity += (clamp(brightness) - particle.intensity) * response;
+      particle.radiusScale += (size - particle.radiusScale) * response;
+    }
+  }
+}
