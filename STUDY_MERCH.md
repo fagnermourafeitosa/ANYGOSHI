@@ -4,6 +4,7 @@ Pesquisa de 2026-12-13. As fontes foram baixadas e lidas na íntegra, e cada uma
 
 ## Arquivos (um por fonte, em `study/`)
 
+- [padroes_reacao_e_memoria.md](study/padroes_reacao_e_memoria.md): Como os companheiros guardam reações e conhecimento (LLM decide o quê, biblioteca local decide o como; RAG só para memória)
 - [airi_character_settings.md](study/airi_character_settings.md): AIRI (moeru-ai) — Character Settings (Mintlify)
   https://www.mintlify.com/moeru-ai/airi/configuration/character-settings
 - [alh_personality_development.md](study/alh_personality_development.md): "Personality Development" — docs-alh.pages.dev
