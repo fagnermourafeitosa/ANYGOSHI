@@ -4,6 +4,7 @@ import { Display } from './display';
 import { bindShortcuts, trackPointer } from './input';
 import { font } from './particles/composition';
 import { drawSwarm } from './particles/render';
+import { startDebug } from './debug';
 import { bindVoiceControl } from './voice-control';
 
 const canvas = document.querySelector('canvas')!;
@@ -29,6 +30,7 @@ async function start(): Promise<void> {
   const pointer = trackPointer(canvas, display);
   bindShortcuts(display);
   const notify = bindVoiceControl(display);
+  if (await window.anygoshi.debugMode()) startDebug(() => display.state);
   display.showBeing();
   watchFace(face => display.see(face)).catch(error => {
     console.warn('Câmera indisponível.', error);

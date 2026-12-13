@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
-import { app, BrowserWindow, systemPreferences } from 'electron';
+import { app, BrowserWindow, screen, systemPreferences } from 'electron';
 import { fetchImage } from './image-fetch';
 import { channels } from './ipc';
 import { transcribe } from './native-voice';
@@ -11,6 +11,18 @@ import { createSegmenter } from './segmenter';
 import { stopVoice, synthesize, warmUpVoice } from './tts';
 import { inputSize } from './segmentation';
 import type { VoiceTurn } from './voice';
+import { describeMood, moodNames } from './mood';
+
+const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+
+// DEBUG=1 shows a panel under the device with the mood and each turn's details,
+// and prints one short line per turn here.
+const debug = process.env.DEBUG === '1';
+const debugPanelHeight = 92;
+// In debug the whole app is drawn five times bigger, as far as the screen allows,
+// so the panel and the body can be read up close.
+const debugZoom = 5;
 
 // Chromium's FaceDetector (backed by macOS Vision) lets the being look at the person.
 app.commandLine.appendSwitch('enable-blink-features', 'FaceDetector');
@@ -44,9 +56,16 @@ function noticeFor(error: unknown): string {
 }
 
 function openDisplay(): void {
+  const width = 320;
+  const height = 346 + (debug ? debugPanelHeight : 0);
+  // The tallest screen fits the biggest zoom; the window opens there.
+  const tallest = screen.getAllDisplays().reduce((best, display) => display.workArea.height > best.workArea.height ? display : best);
+  const area = tallest.workArea;
+  const zoom = debug ? Math.min(debugZoom, area.width / width, area.height / height) : 1;
   const window = new BrowserWindow({
-    width: 320,
-    height: 346,
+    ...(debug ? { x: area.x + Math.floor((area.width - width * zoom) / 2), y: area.y } : {}),
+    width: Math.floor(width * zoom),
+    height: Math.floor(height * zoom),
     frame: false,
     transparent: true,
     hasShadow: false,
@@ -66,14 +85,23 @@ function openDisplay(): void {
   const testQuestions = process.env.ANYGOSHI_TEST_QUESTIONS?.split('|') ?? [];
 
   async function converse(audio: unknown): Promise<VoiceTurn> {
+    const heard = Date.now();
     const transcript = testQuestions.shift() ?? await transcribe(audio, voice.signal);
+    const hearMs = Date.now() - heard;
     if (!transcript) return { transcript, notice: 'Não entendi a fala. Tente de novo.' };
     try {
       const started = Date.now();
-      const reply = await conversation.reply(transcript, voice.signal);
+      const { reply, mood } = await conversation.reply(transcript, voice.signal);
+      const thinkMs = Date.now() - started;
       // For tuning the prompt: ANYGOSHI_LOG_REPLIES=1 prints every reply with its time.
-      if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: Date.now() - started, reply }, null, 1));
-      return { transcript, reply };
+      if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: thinkMs, reply }, null, 1));
+      if (debug) {
+        const change = moodNames.filter(name => reply.mood[name]).map(name => `${name} ${signed(reply.mood[name])}`).join(' ');
+        console.log(`[turno] ouvi "${transcript}" · transcrição ${seconds(hearMs)} · claude ${seconds(thinkMs)}`);
+        console.log(`        humor Δ ${change || 'nenhum'}${reply.mood.why ? ` (${reply.mood.why})` : ''} → agora: ${describeMood(mood)}`);
+        console.log(`        formas ${reply.moments.map(moment => moment.form).join(',')}${reply.color ? ` · cor ${reply.color}` : ''}${reply.image_url || reply.image_search ? ` · imagem "${reply.image_search}" ${reply.image_url}` : ''}`);
+      }
+      return { transcript, reply, mood, timing: { hearMs, thinkMs } };
     } catch (error) {
       console.error('Falha ao gerar a resposta.', error);
       return { transcript, notice: noticeFor(error) };
@@ -82,6 +110,7 @@ function openDisplay(): void {
 
   const { ipc } = window.webContents;
   ipc.once(channels.sceneReady, () => window.show());
+  if (zoom !== 1) window.webContents.on('did-finish-load', () => window.webContents.setZoomFactor(zoom));
   ipc.handle(channels.segment, (_, pixels) => segmentPixels(pixels));
   ipc.handle(channels.portraitFrame, (_, id) => readPortraitFrame(id));
   ipc.handle(channels.microphone, () =>
@@ -89,7 +118,12 @@ function openDisplay(): void {
   ipc.handle(channels.camera, () =>
     process.platform !== 'darwin' || systemPreferences.askForMediaAccess('camera'));
   ipc.handle(channels.turn, (_, audio) => converse(audio));
-  ipc.handle(channels.image, (_, url) => fetchImage(url, voice.signal));
+  ipc.handle(channels.image, async (_, url, search) => {
+    const picture = await fetchImage(url, search, voice.signal);
+    if (debug) console.log(`[imagem] ${picture ? `de ${picture.source}` : 'nenhuma achada'}`);
+    return picture;
+  });
+  ipc.handle(channels.debug, () => debug);
   ipc.handle(channels.reset, () => conversation.reset());
   ipc.handle(channels.synthesize, (_, text) => synthesize(text, 'natural', voice.signal));
 

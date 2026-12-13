@@ -8,8 +8,9 @@ const bridge: AnygoshiBridge = {
   requestMicrophone: () => ipcRenderer.invoke(channels.microphone),
   requestCamera: () => ipcRenderer.invoke(channels.camera),
   converse: wav => ipcRenderer.invoke(channels.turn, wav),
-  fetchImage: url => ipcRenderer.invoke(channels.image, url),
+  fetchImage: (url, search) => ipcRenderer.invoke(channels.image, url, search),
   resetConversation: () => ipcRenderer.invoke(channels.reset),
+  debugMode: () => ipcRenderer.invoke(channels.debug),
   synthesize: reply => ipcRenderer.invoke(channels.synthesize, reply.speech),
 };
 

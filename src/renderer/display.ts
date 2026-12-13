@@ -2,6 +2,7 @@
 // call these methods; nothing else touches the swarm directly.
 import type { PortraitFrameId } from '../portrait-frames';
 import { type Animation, type Gaze, moods, type Posture } from '../voice';
+import type { Mood } from '../mood';
 import { Activity, Being, SeenFace } from './being';
 import { Content } from './particles/composition';
 import { Foreground, prepareForeground } from './particles/foreground';
@@ -190,6 +191,16 @@ export class Display {
   /** Forgets the animations Claude named, for a new conversation. */
   forgetAnimations(): void {
     this.being.forgetAnimations();
+  }
+
+  /** The mood and activity now, for the debug panel. */
+  get state(): { mood: Mood; activity: Activity } {
+    return { mood: this.being.currentMood, activity: this.being.currentActivity };
+  }
+
+  /** Anygoshi's mood after a reply; the being shows it in its reflexes. */
+  setMood(mood: Mood): void {
+    this.being.setMood(mood);
   }
 
   /** The being back to its neutral posture. */

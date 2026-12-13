@@ -13,6 +13,7 @@ export const channels = {
   synthesize: 'voice:synthesize',
   reset: 'voice:reset',
   image: 'image:fetch',
+  debug: 'app:debug',
 } as const;
 
 export interface AnygoshiBridge {
@@ -29,8 +30,10 @@ export interface AnygoshiBridge {
   converse(wav: ArrayBuffer): Promise<VoiceTurn>;
   /** Renders the reply's speech as WAV bytes. */
   synthesize(reply: VoiceReply): Promise<Uint8Array<ArrayBuffer>>;
-  /** Downloads an image (direct URL or Wikipedia article), or undefined if not usable. */
-  fetchImage(url: string): Promise<Uint8Array<ArrayBuffer> | undefined>;
+  /** Downloads the picture for a URL (image, Wikipedia article or any page) or, failing that, for a search; undefined if nothing usable. */
+  fetchImage(url: string, search: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; source: string } | undefined>;
+  /** Whether the app was started with DEBUG=1, to show the debug panel. */
+  debugMode(): Promise<boolean>;
   /** Starts a new conversation: Claude forgets everything said so far. */
   resetConversation(): Promise<void>;
 }

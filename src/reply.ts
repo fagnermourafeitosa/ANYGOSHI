@@ -6,7 +6,7 @@
 // - The system prompt is fixed: nothing in it changes between requests.
 // - The history is append-only until reset: every response goes back exactly as
 //   returned (thinking blocks included), never rewritten or trimmed.
-// - Per-turn facts (the time) travel inside the user turn, after the cached prefix.
+// - Per-turn facts (the time, the mood, the color) travel inside the user turn, after the cached prefix.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
@@ -16,7 +16,8 @@ import { z } from 'zod';
 // animation code that moves it. Its example animations are also what the body
 // runs when Claude calls one by name (see animations.ts).
 import instructions from './prompt.md';
-import { forms, gazes, postureRanges, VoiceReply } from './voice';
+import { Mood, MoodState, moodNames } from './mood';
+import { defaultColor, forms, gazes, parseColor, postureRanges, VoiceReply } from './voice';
 
 const model = 'claude-sonnet-5-5';
 // Store the key with: security add-generic-password -U -s anygoshi -a anthropic -w
@@ -53,7 +54,13 @@ const animation = z.object({
   body: z.string().describe('Body of the per-frame function (b, c, noise). Empty if unused.'),
 });
 
+const moodChange = z.object({
+  why: z.string().describe('What in this exchange moved your mood, in a few words. Empty if nothing did.'),
+  ...Object.fromEntries(moodNames.map(name => [name, z.number().describe('-0.6 to 0.6, 0 when this feeling did not change')])) as Record<typeof moodNames[number], z.ZodNumber>,
+}).describe('Written first: how what the owner just said changed your mood. Usually small or zero.');
+
 const replySchema = z.object({
+  mood: moodChange,
   speech: z.string().describe('What Anygoshi says out loud, in Brazilian Portuguese.'),
   moments: z.array(z.object({
     intent: z.string().describe('Written first: what you feel here and how a person or animal would show it with the body, in one short sentence.'),
@@ -65,13 +72,15 @@ const replySchema = z.object({
   })).describe('The performance while speaking, in order; the first starts at word 0.'),
   after: posture.describe('The posture held after speaking.'),
   emoji: z.string().describe('One emoji for the emoji form, or the fallback for the image form. Empty if none.'),
-  image_url: z.string().describe('Wikipedia article or image URL for the image form. Empty otherwise.'),
+  image_url: z.string().describe('For the image form: a page or image URL you are sure exists, best a Wikipedia article. Empty when unsure or not needed.'),
+  image_search: z.string().describe('For the image form: 2 to 5 English words naming the subject, to search open image collections. Empty otherwise.'),
+  color: z.string().describe('New body color as #rrggbb, only when the owner asks for a color. Empty keeps the current one.'),
 });
 
 const clock = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeStyle: 'short' });
 
 export interface Conversation {
-  reply(transcript: string, signal: AbortSignal): Promise<VoiceReply>;
+  reply(transcript: string, signal: AbortSignal): Promise<{ reply: VoiceReply; mood: Mood }>;
   /** Forgets everything said so far. */
   reset(): void;
 }
@@ -80,13 +89,16 @@ export function createConversation(): Conversation {
   // Created on first use, so the app opens even before a key is stored.
   let client: Anthropic | undefined;
   const history: Anthropic.Beta.BetaMessageParam[] = [];
+  const mood = new MoodState();
+  // The color lasts across conversations: it is the owner's choice, not something said.
+  let color = defaultColor;
 
   return {
     async reply(transcript, signal) {
       client ??= new Anthropic({ apiKey: await apiKey() });
       const turn: Anthropic.Beta.BetaMessageParam = {
         role: 'user',
-        content: `[${clock.format(new Date())}]\n${transcript}`,
+        content: `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ', your original gold' : ''}]\n${transcript}`,
       };
       const response = await client.beta.messages.parse({
         model,
@@ -105,10 +117,12 @@ export function createConversation(): Conversation {
       if (!parsed) throw new Error('Resposta do Claude fora do formato.');
       // Only a completed exchange enters the memory, so a failed turn leaves no gap.
       history.push(turn, { role: 'assistant', content: response.content });
-      return parsed;
+      color = parseColor(parsed.color) ?? color;
+      return { reply: parsed, mood: mood.apply(parsed.mood) };
     },
     reset() {
       history.length = 0;
+      mood.reset();
     },
   };
 }

@@ -11,7 +11,10 @@
 //     animations timed to its words. The animations are code Claude writes; they
 //     run in a worker (see animation-host.ts) that deforms the projected nodes
 //     and moves the body as a whole.
+// Between them sits the mood (see mood.ts), which lasts a few minutes after each
+// reply and tints the reflexes and the resting posture without choosing anything.
 import { createNoise3D } from 'simplex-noise';
+import { fade, type Mood, moodBaseline } from '../mood';
 import { type Animation, type Gaze, type Posture, postureRanges } from '../voice';
 import { AnimationHost } from './animation-host';
 import type { Point } from './particles/shape';
@@ -108,6 +111,10 @@ export class Being {
   private directedGaze?: Exclude<Gaze, 'you'>;
   private activity: Activity = 'idle';
   private time = 0;
+  // The mood as of `feltAt`, faded every frame toward the baseline.
+  private feeling: Mood = { ...moodBaseline };
+  private feltAt = 0;
+  private mood: Mood = { ...moodBaseline };
   private spinAngle = 0;
   private arrival = 0;
   private readonly animations = new AnimationHost();
@@ -243,6 +250,22 @@ export class Being {
     this.directedGaze = gaze in gazeTargets ? gaze as Exclude<Gaze, 'you'> : undefined;
   }
 
+  /** The mood now, faded. */
+  get currentMood(): Mood {
+    return this.mood;
+  }
+
+  /** What it is doing now. */
+  get currentActivity(): Activity {
+    return this.activity;
+  }
+
+  /** The mood right after a reply; it fades on its own from here. */
+  setMood(mood: Mood): void {
+    this.feeling = { ...mood };
+    this.feltAt = this.time;
+  }
+
   setActivity(activity: Activity): void {
     this.activity = activity;
   }
@@ -266,6 +289,7 @@ export class Being {
 
   step(dt: number, pointer: Point | undefined, reducedMotion: boolean): void {
     this.time += dt;
+    this.mood = fade(this.feeling, this.time - this.feltAt);
     this.arrival = Math.min(1, this.arrival + dt / 1.4);
     this.ease(dt, reducedMotion);
     this.look(dt, pointer);
@@ -330,8 +354,20 @@ export class Being {
 
   private ease(dt: number, reducedMotion: boolean): void {
     const shift = activityShifts[this.activity];
+    // The mood leans the posture a little: joy smiles and glows, sadness droops,
+    // excitement stirs, boredom settles, pride stands taller.
+    const { happy, excited, confident } = this.mood;
+    const tint: Partial<Posture> = {
+      eyeSmile: 0.15 * Math.max(0, happy),
+      glow: 0.12 * happy,
+      energy: 0.12 * excited,
+      eyeOpen: 0.1 * excited,
+      size: 0.04 * confident + 0.03 * Math.min(0, happy),
+      eyeSlant: -0.25 * Math.max(0, -happy),
+    };
     for (const key of Object.keys(rest) as (keyof Posture)[]) {
-      let goal = this.pose[key] + (shift[key] ?? 0);
+      const [low, high] = postureRanges[key];
+      let goal = clamp(this.pose[key] + (shift[key] ?? 0) + (tint[key] ?? 0), low, high);
       if (reducedMotion && (key === 'energy' || key === 'spin' || key === 'bounce' || key === 'pulses')) goal = 0;
       this.posture[key] = approach(this.posture[key], goal, dt, 0.4);
     }
@@ -344,6 +380,10 @@ export class Being {
     const halfHeight = this.height / 2;
     const recentFace = this.face && this.time - this.face.seen < 1 ? this.face : undefined;
     this.untilGlance -= dt;
+    const { happy, excited, close, confident } = this.mood;
+    const downcast = 0.3 * Math.max(0, -close) + 0.2 * Math.max(0, -happy) + 0.25 * Math.max(0, -confident);
+    // Excitement quickens the eyes; boredom slows them.
+    const quickness = 1 - 0.25 * excited;
 
     // Finishing a gesture, it looks at the person to see how it landed.
     const animating = this.animations.active;
@@ -384,26 +424,31 @@ export class Being {
       this.lookX = clamp((0.5 - recentFace.x) * 2.6 + microX, -1, 1);
       this.lookY = clamp((recentFace.y - 0.42) * 2.2 + microY, -1, 1);
     } else if (this.untilGlance <= 0) {
-      const center = Math.random() < 0.4;
+      // Fond of the owner, it looks back at them more; bored, it looks around more.
+      const center = Math.random() < 0.4 + 0.3 * Math.max(0, close);
       this.lookX = center ? 0 : (Math.random() - 0.5) * 1.4;
       this.lookY = center ? 0 : (Math.random() - 0.5) * 0.8;
-      this.untilGlance = 1.2 + Math.random() * 2.8;
+      this.untilGlance = (1.2 + Math.random() * 2.8) * (1 + 0.4 * excited);
+    }
+    // Hurt, sad or embarrassed, it cannot quite hold the person's eyes.
+    if (!contact && this.activity !== 'thinking' && !this.directedGaze) {
+      this.lookY = clamp(this.lookY + downcast, -1, 1);
     }
 
     const jump = Math.hypot(this.lookX - this.gazeX, this.lookY - this.gazeY);
     // Big eye movements often come with a blink.
     if (jump > 0.6 && this.blinkTime < 0 && Math.random() < dt * 8) this.startBlink();
-    this.gazeX = approach(this.gazeX, this.lookX, dt, 0.05);
-    this.gazeY = approach(this.gazeY, this.lookY, dt, 0.05);
-    this.headX = approach(this.headX, this.lookX, dt, 0.22);
-    this.headY = approach(this.headY, this.lookY, dt, 0.22);
+    this.gazeX = approach(this.gazeX, this.lookX, dt, 0.05 * quickness);
+    this.gazeY = approach(this.gazeY, this.lookY, dt, 0.05 * quickness);
+    this.headX = approach(this.headX, this.lookX, dt, 0.22 * quickness);
+    this.headY = approach(this.headY, this.lookY, dt, 0.22 * quickness);
 
     // Darts: wider while the mind wanders, almost none while holding the person's eyes.
     const focused = contact || (!this.directedGaze && (recentFace !== undefined || this.activity === 'listening'));
     if ((this.untilDart -= dt) <= 0) {
-      this.untilDart = 1 + Math.random() * 1.25;
+      this.untilDart = (1 + Math.random() * 1.25) / (1 + 0.5 * Math.max(0, excited));
       if (!animating) {
-        const reach = focused ? 0.012 : 0.06;
+        const reach = (focused ? 0.012 : 0.06) * (1 + 0.6 * Math.max(0, excited));
         const x = (Math.random() * 2 - 1) * reach;
         const y = (Math.random() * 2 - 1) * reach * 0.7;
         // A long jump squints the eyes for an instant, like a tiny blink.
@@ -435,7 +480,8 @@ export class Being {
         this.blinkTime = -1;
         // People blink more while talking or listening than while idle.
         const engaged = this.activity === 'speaking' || this.activity === 'listening';
-        this.untilBlink = this.blinkAgain ? 0.12 : engaged ? 1.8 + Math.random() * 2.7 : 2.5 + Math.random() * 4.5;
+        const pace = 1 - 0.25 * this.mood.excited;
+        this.untilBlink = this.blinkAgain ? 0.12 : (engaged ? 1.8 + Math.random() * 2.7 : 2.5 + Math.random() * 4.5) * pace;
         this.blinkAgain = false;
       }
     } else if ((this.untilBlink -= dt) <= 0) {

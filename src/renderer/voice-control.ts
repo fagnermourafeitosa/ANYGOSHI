@@ -5,9 +5,12 @@
 // turn runs, nothing new is heard. The mute button stops listening. New
 // conversation: Claude forgets everything. Text goes to the drawer that slides
 // out under the device.
-import type { Moment, VoiceReply } from '../voice';
+import { moodBaseline } from '../mood';
+import { type Moment, parseColor, type VoiceReply } from '../voice';
 import type { Display } from './display';
 import { emojiForeground, Foreground, prepareForeground } from './particles/foreground';
+import { debugTurn } from './debug';
+import { setParticleColor } from './particles/render';
 import { VoiceListener } from './recording';
 import { playSpeech } from './speech';
 
@@ -24,11 +27,13 @@ type Form = { form: Foreground; label: string };
 const minFormMs = 4_000;
 
 /** The reply's picture, cut out of its background, or undefined when it fails. */
-async function preparePicture(url: string): Promise<Form | undefined> {
-  if (!url) return undefined;
+async function preparePicture(url: string, search: string): Promise<Form | undefined> {
+  if (!url && !search) return undefined;
   try {
-    const bytes = await window.anygoshi.fetchImage(url);
-    if (!bytes) return undefined;
+    const picture = await window.anygoshi.fetchImage(url, search);
+    debugTurn({ picture: picture ? picture.source : 'falhou' });
+    if (!picture) return undefined;
+    const { bytes } = picture;
     const bitmap = await createImageBitmap(new Blob([bytes]));
     try {
       const form = await prepareForeground(bitmap);
@@ -37,7 +42,7 @@ async function preparePicture(url: string): Promise<Form | undefined> {
       bitmap.close();
     }
   } catch (error) {
-    console.warn('Não foi possível usar a imagem.', url, error);
+    console.warn('Não foi possível usar a imagem.', url, search, error);
     return undefined;
   }
 }
@@ -150,7 +155,7 @@ export function bindVoiceControl(display: Display): (message: string) => void {
     if (!display.showingBeing) display.showBeing();
     const [speech, picture] = await Promise.all([
       window.anygoshi.synthesize(reply),
-      uses('image') ? preparePicture(reply.image_url) : undefined,
+      uses('image') ? preparePicture(reply.image_url ?? '', reply.image_search ?? '') : undefined,
     ]);
     const emoji = emojiForm(reply.emoji);
 
@@ -178,6 +183,12 @@ export function bindVoiceControl(display: Display): (message: string) => void {
       if (shape === 'body') for (const animation of moment.animations ?? []) display.animate(animation);
     }
 
+    // A color the owner asked for arrives as Anygoshi starts answering.
+    const color = parseColor(reply.color);
+    if (color) {
+      setParticleColor(color, performance.now() / 1000);
+      debugTurn({ color });
+    }
     const reveal = text.reveal(reply.speech);
     display.setActivity('speaking');
     device.classList.add('speaking');
@@ -216,7 +227,9 @@ export function bindVoiceControl(display: Display): (message: string) => void {
       } finally {
         display.setActivity('idle');
       }
-      const { transcript, reply, notice } = result;
+      const { transcript, reply, mood, notice } = result;
+      if (mood) display.setMood(mood);
+      debugTurn({ change: reply?.mood, timing: result.timing, picture: reply?.moments.some(moment => moment.form === 'image') ? 'buscando…' : 'nenhuma' });
       if (reply) {
         await speak(reply);
       } else {
@@ -285,6 +298,7 @@ export function bindVoiceControl(display: Display): (message: string) => void {
     await window.anygoshi.resetConversation();
     display.relax();
     display.forgetAnimations();
+    display.setMood(moodBaseline);
     notify('Conversa nova.');
   });
   return notify;

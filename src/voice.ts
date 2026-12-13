@@ -1,4 +1,6 @@
 // Shared by the renderer and the main process.
+import type { Mood as Feelings, MoodChange } from './mood';
+
 export const sampleRate = 16_000;
 export const maxRecordingSeconds = 35;
 
@@ -69,7 +71,12 @@ export interface Moment {
   animations: Animation[];
 }
 
+/** The body's color when the owner never asked for another. */
+export const defaultColor = '#ffd310';
+
 export interface VoiceReply {
+  /** How this exchange moved Anygoshi's mood, decided before the speech. */
+  mood: MoodChange;
   /** What Anygoshi says, in Brazilian Portuguese. */
   speech: string;
   /** The performance while speaking, in order; the first starts at word 0. */
@@ -78,12 +85,25 @@ export interface VoiceReply {
   after: Posture;
   /** The emoji for "emoji" moments, or the fallback when the picture fails. May be empty. */
   emoji: string;
-  /** A direct image URL or a Wikipedia article URL, for "image" moments. May be empty. */
+  /** A page or image URL showing the subject, for "image" moments. May be empty. */
   image_url: string;
+  /** Search words naming the subject, used when the URL is empty or gives nothing. */
+  image_search: string;
+  /** A new body color as #rrggbb, when the owner asked for one; empty keeps the current color. */
+  color: string;
+}
+
+/** A #rrggbb color, lowercase, or undefined when the value is not one. */
+export function parseColor(value: unknown): string | undefined {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value.trim()) ? value.trim().toLowerCase() : undefined;
 }
 
 export interface VoiceTurn {
   transcript: string;
   reply?: VoiceReply;
+  /** Anygoshi's mood right after the reply, for the reflexes to show. */
+  mood?: Feelings;
+  /** How long transcribing and replying took, in milliseconds. */
+  timing?: { hearMs: number; thinkMs: number };
   notice?: string;
 }

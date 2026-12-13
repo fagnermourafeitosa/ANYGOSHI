@@ -247,3 +247,29 @@ canvas {
     transform: translateY(2px);
   }
 }
+
+/* DEBUG=1: the drawer stays out and grows a panel with the mood and the last turn. */
+.device[data-debug] .drawer {
+  height: auto;
+  min-height: 24px;
+  padding-bottom: 8px;
+  transform: translateY(0);
+}
+
+.debug {
+  margin-top: 4px;
+  color: #8f8a7c;
+  font: 9px/1.3 ui-monospace, Menlo, monospace;
+  white-space: pre;
+  overflow: hidden;
+}
+
+.debug .change {
+  color: #caa860;
+}
+
+.debug .why {
+  min-height: 1.3em;
+  color: #6f6a5e;
+  text-overflow: ellipsis;
+}
