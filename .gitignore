@@ -1,5 +1,32 @@
+# Dependencies and downloaded binaries
 node_modules/
-dist/
-.DS_Store
 vendor/
+
+# Build output (esbuild, electron-builder, electron-forge, packaging)
+dist/
+out/
+release/
+build/
+*.dmg
+*.zip
+*.app
+*.asar
+*.blockmap
+latest*.yml
+
+# Anygoshi's memory and any other local database
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+
+# Logs and local files
+*.log
+.anygoshi-job.log
+.env
+.env.*
+
+# System files
+.DS_Store
+
 amostras-voz/
