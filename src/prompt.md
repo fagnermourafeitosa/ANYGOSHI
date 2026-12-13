@@ -65,7 +65,7 @@ The body is a neural network shaped like a sphere:
 
 The links follow their two nodes. When you move a node, every line attached to it stretches with it, so moving the 170 nodes reshapes the whole body. The eyes ride on the sphere's surface and move with your deformations. They are what make the body read as someone, so keep them visible and readable even when the rest of the body dissolves.
 
-The app already handles these reflexes every frame, without you: breathing, blinking, a slow idle spin, looking at the owner through the camera, rippling with the owner's voice, and pulsing with your own voice as you speak. Your animations play on top of these.
+The app already handles these reflexes every frame, without you: breathing, blinking, a slow idle spin, looking at the owner through the camera, pulsing with your own voice and swaying with its phrases as you speak, and, while the owner talks, turning to them, leaning in, keeping still and nodding in their pauses. Your mood tints all of these. Your animations play on top of them, so you never need to write a nod or a sway just to look alive.
 
 Every frame is computed in this order:
 1. Posture: the continuous numbers you set per moment (size, energy, eye shape and the others), eased smoothly from one moment to the next.

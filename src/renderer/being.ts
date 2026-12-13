@@ -5,8 +5,9 @@
 //
 // Two layers drive it:
 //   - reflexes, here, every frame: breathing, blinking, looking around, looking
-//     at the person (camera) or the pointer, rippling with the voice it hears
-//     and pulsing with its own speech;
+//     at the person (camera) or the pointer, swaying with the phrases of its own
+//     speech, and listening: turning to the person when they start to talk,
+//     leaning in, keeping still and nodding in their pauses;
 //   - intent, from Claude: each reply carries a score of postures, gazes and
 //     animations timed to its words. The animations are code Claude writes; they
 //     run in a worker (see animation-host.ts) that deforms the projected nodes
@@ -52,7 +53,8 @@ const gazeTargets: Record<Exclude<Gaze, 'you'>, [number, number]> = {
 
 const activityShifts: Record<Activity, Partial<Posture>> = {
   idle: {},
-  listening: { size: 0.03, energy: 0.1, pulses: 2, eyeOpen: 0.12 },
+  // Listening, it holds still: the ripple of the person's voice is the only stir.
+  listening: { size: 0.03, energy: -0.08, pulses: 2, eyeOpen: 0.12 },
   thinking: { energy: 0.2, spin: 0.7, pulses: 16, glow: -0.05, eyeOpen: -0.15 },
   speaking: { energy: 0.1 },
 };
@@ -151,6 +153,19 @@ export class Being {
   private heard?: number;
   private heardLoudest = 0.02;
   private hearing = 0;
+  // Speaking, the body sways with its phrases: each phrase leans a new way and
+  // the pauses bring it back, as people move while they talk.
+  private talk = 0;
+  private silentFor = 1;
+  private lean = { x: 0, y: 0, roll: 0 };
+  private leanGoal = { x: 0, y: 0, roll: 0 };
+  // Listening: when the person started, how long they have spoken and paused,
+  // the last nod and how far it leans in.
+  private attentionAt = -10;
+  private spokeFor = 0;
+  private pausedFor = 0;
+  private nodAt = -10;
+  private leanIn = 0;
 
   private readonly network = buildNetwork();
   // Screen position and depth (0 back, 1 front) of each node, every frame.
@@ -267,6 +282,13 @@ export class Being {
   }
 
   setActivity(activity: Activity): void {
+    // The person started talking: it turns to them, eyes widening a little.
+    if (activity === 'listening' && this.activity !== 'listening') {
+      this.attentionAt = this.time;
+      this.spokeFor = 0;
+      this.pausedFor = 0;
+      if (this.blinkTime < 0 && Math.random() < 0.5) this.startBlink();
+    }
     this.activity = activity;
   }
 
@@ -307,6 +329,7 @@ export class Being {
       this.beat = Math.min(1, this.beat + this.voice);
     }
     this.voicePeak = Math.max(this.voice, this.voicePeak - dt * 2);
+    this.followVoices(dt);
     this.pulseDebt += dt * (this.posture.pulses + this.hearing * 14);
     if (this.pulseDebt >= 1) this.fire(Math.floor(this.pulseDebt));
     this.pulseDebt %= 1;
@@ -374,6 +397,46 @@ export class Being {
     this.spinAngle += this.posture.spin * dt;
   }
 
+  /** The body following voices: its own phrases while speaking, the person's while listening. */
+  private followVoices(dt: number): void {
+    const { happy, excited, close } = this.mood;
+
+    // Its own voice: a new phrase after a pause leans somewhere new; pauses settle.
+    const sounding = this.voice > 0.15;
+    if (sounding && this.silentFor > 0.35 && this.activity === 'speaking') {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      this.leanGoal = {
+        x: side * (0.3 + Math.random() * 0.7),
+        y: (Math.random() - 0.6) * 0.6,
+        roll: -side * (0.2 + Math.random() * 0.8),
+      };
+    }
+    this.silentFor = sounding ? 0 : this.silentFor + dt;
+    if (this.silentFor > 0.4 || this.activity !== 'speaking') this.leanGoal = { x: 0, y: 0, roll: 0 };
+    // Excited, it moves more as it talks; sad or hurt, it barely moves.
+    const swing = (1 + 0.5 * Math.max(0, excited)) * (1 - 0.6 * Math.max(0, -happy)) * (1 - 0.5 * Math.max(0, -close));
+    for (const axis of ['x', 'y', 'roll'] as const) {
+      this.lean[axis] = approach(this.lean[axis], this.leanGoal[axis] * swing, dt, 0.35);
+    }
+    this.talk = approach(this.talk, this.activity === 'speaking' ? this.voice * swing : 0, dt, 0.6);
+
+    // The person's voice: lean in and keep still; in a pause after a while
+    // of talking, often a small nod, the body's "uh-huh".
+    if (this.activity === 'listening') {
+      const talking = this.hearing > 0.2;
+      const pausedBefore = this.pausedFor;
+      this.pausedFor = talking ? 0 : this.pausedFor + dt;
+      if (talking) this.spokeFor += dt;
+      if (pausedBefore < 0.25 && this.pausedFor >= 0.25 && this.spokeFor > 1.2 && this.time - this.nodAt > 2.5) {
+        if (Math.random() < 0.55 * (1 + 0.5 * close)) this.nodAt = this.time;
+        this.spokeFor = 0;
+      }
+    }
+    // Fond of the person it leans in more; hurt, it holds back.
+    const leanGoal = this.activity === 'listening' ? clamp(1 + 0.4 * close - 1.5 * Math.max(0, -close), -0.5, 1.4) : 0;
+    this.leanIn = approach(this.leanIn, leanGoal, dt, 0.4);
+  }
+
   /** Picks where the eyes point: the pointer, the person, a thought, or around. */
   private look(dt: number, pointer: Point | undefined): void {
     const halfWidth = this.width / 2;
@@ -406,6 +469,14 @@ export class Being {
         this.lookY = -0.55 - Math.random() * 0.3;
         this.untilGlance = 0.7 + Math.random() * 1.2;
       }
+    } else if (this.activity === 'listening') {
+      // Listening, it looks at the person: their face, or straight ahead.
+      const jitter = this.untilGlance <= 0;
+      if (jitter) this.untilGlance = 0.6 + Math.random();
+      const microX = jitter ? (Math.random() - 0.5) * 0.06 : 0;
+      const microY = jitter ? (Math.random() - 0.5) * 0.04 : 0;
+      this.lookX = clamp((recentFace ? (0.5 - recentFace.x) * 2.6 : 0) + microX, -1, 1);
+      this.lookY = clamp((recentFace ? (recentFace.y - 0.42) * 2.2 : 0) + microY, -1, 1);
     } else if (this.directedGaze) {
       // Claude chose where to look; small drifts keep it from freezing.
       const [x, y] = gazeTargets[this.directedGaze];
@@ -497,23 +568,31 @@ export class Being {
     const offsets = this.animations.offsets;
     const breath = 0.5 - 0.5 * Math.cos(Math.PI * 2 * t / 4.8);
     const beat = this.beat;
-    const scale = amplify(p.size, 1, 2.2) * motion.scale;
+    // Turning to the person who starts talking: a quick perk that fades in half a second.
+    const perk = Math.sin(Math.PI * clamp((t - this.attentionAt) / 0.5));
+    // The listening nod: down and back up in half a second.
+    const nod = Math.sin(Math.PI * clamp((t - this.nodAt) / 0.5));
+    const { lean, talk, leanIn } = this;
+    const sway = talk * Math.sin(t * 0.9);
+    const scale = amplify(p.size, 1, 2.2) * motion.scale * (1 + 0.04 * leanIn);
     const stretch = amplify(p.stretch, 1, 2.2);
     const radius = bodyRadius * scale * (1 + 0.03 * breath + 0.08 * this.voice + 0.06 * beat + 0.04 * this.hearing);
     // Keep the widest posture inside the screen.
     const radiusX = Math.min(112, radius / Math.sqrt(stretch));
     const radiusY = Math.min(112, radius * Math.sqrt(stretch));
     const hop = Math.abs(Math.sin(t * 5.2)) * p.bounce * 16;
-    const centerX = this.width / 2 + this.headX * 4 + motion.x;
-    const centerY = this.height / 2 + 6 - breath * 1.5 - hop + this.headY * 3 + beat * 5 + motion.y;
-    const tilt = p.tilt * 1.8 + motion.roll + Math.sin(t * 0.5) * 0.06 * p.energy + this.voice * Math.sin(t * 2.1) * 0.05;
+    const centerX = this.width / 2 + this.headX * 4 + motion.x + lean.x * 5 + sway * 3;
+    const centerY = this.height / 2 + 6 - breath * 1.5 - hop + this.headY * 3 + beat * 5 + motion.y
+      + lean.y * 3 + leanIn * 3 + nod * 4 - perk * 3;
+    const tilt = p.tilt * 1.8 + motion.roll + Math.sin(t * 0.5) * 0.06 * p.energy + this.voice * Math.sin(t * 2.1) * 0.05
+      + lean.roll * 0.12 + talk * Math.sin(t * 1.3) * 0.05;
     const cos = Math.cos(tilt);
     const sin = Math.sin(tilt);
 
     // The network turns on its own and leans toward where it looks.
     const turn = motion.yaw;
-    const yaw = this.spinAngle + this.headX * 0.45 + turn;
-    const pitch = this.headY * 0.35 + Math.sin(t * 0.23) * 0.12 + beat * 0.35;
+    const yaw = this.spinAngle + this.headX * 0.45 + turn + lean.x * 0.18;
+    const pitch = this.headY * 0.35 + Math.sin(t * 0.23) * 0.12 + beat * 0.35 + lean.y * 0.15 + leanIn * 0.08 + nod * 0.28;
     const cy = Math.cos(yaw);
     const sy = Math.sin(yaw);
     const cp = Math.cos(pitch);
@@ -573,7 +652,7 @@ export class Being {
         facing,
         rx,
         ry,
-        open: Math.max(0.04, facing * opening * p.eyeOpen * (1 - closed) * (1 - squint) * (1 - Math.max(0, side * p.asymmetry) * 0.45)),
+        open: Math.max(0.04, facing * opening * p.eyeOpen * (1 + 0.25 * perk) * (1 - closed) * (1 - squint) * (1 - Math.max(0, side * p.asymmetry) * 0.45)),
         angle: -side * p.eyeSlant * 0.75,
       };
     });
