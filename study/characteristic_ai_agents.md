@@ -1,0 +1,20 @@
+# A8. "Characteristic AI Agents via Large Language Models" — Wang, Dai, Gao, Li (arXiv 2403.12368v1, LREC-COLING 2024)
+
+https://arxiv.org/html/2403.12368v1
+
+- Problema: construir agentes que simulam pessoas reais a partir de perfil rico; pesquisas anteriores usavam perfis simples (PERSONA-CHAT: regras abstratas de categoria de pessoa, não indivíduos). Em teste preliminar, ChatGPT e Character.AI com prompt simples (nome + perfil + pergunta) davam respostas genéricas e pouco contextuais.
+- Formulação: dado nome N, perfil P (parágrafo da Wikipedia sobre um período), consulta Q em segunda pessoa e resposta-verdade R, gerar R̂ do ponto de vista de N. Objetivo primário: minimizar entropia cruzada R vs. R̂ (conhecimento de fundo); secundário: imitar o estilo de fala da pessoa.
+- Dataset Character100: os 100 mais visitados da Wikipedia (106 pessoas por empate no 100º lugar; ex.: Michael Jackson, DiCaprio, Michael Jordan, Trump).
+  - Corpus de conhecimento: (1) artigos da Wikipedia; (2) 10 primeiros parágrafos como base + 10 melhores do resto por TextRank = 20 parágrafos/pessoa; (3) ChatGPT gera 5 pares pergunta-resposta por parágrafo; (4) pós-processamento para corrigir a pessoa gramatical (ex.: "Como seu filho aprendeu a programar?" → "Como você aprendeu a programar? Aprendi sozinho com o manual do VIC-20"); (5) pares da base vão todos ao teste; os do suplemento são embaralhados e divididos meio a meio treino/teste. Treino reparticionado 3:1 em treino/validação. Total 10.605 entradas. Estatísticas: treino 1983 pares (Q médio 57,36 caracteres, R médio 84,09, perfil médio 1060), validação 661, teste 7965.
+  - Corpus de estilo: entrevistas e discursos coletados manualmente (para quem não tem, como Shakespeare, citações/obras); só falas da pessoa; remove aplausos; quebra em trechos de 2–3 frases; no máximo 200 frases por pessoa (mín. 20); 17.119 frases; de 16 a 2.218 caracteres.
+- Templates de prompt:
+  - Zero-shot: "Imagine que você é N, precisa interpretá-lo(a), suas informações básicas são: P. Agora responda à consulta Q; como a pessoa interpretada, sua resposta é:".
+  - Few-shot: mesmo, com um exemplo (N', P', Q', R') de outra pessoa antes da consulta.
+- Discriminador de estilo: Llama 2-Chat-7B ajustado com LoRA num template estilo Alpaca ("Com base no input, determine de quem é o estilo desta frase. Dê só nomes, no formato <name>"); avalia com 5 nomes candidatos e hit@1/3/5.
+- Métricas: consistência de conhecimento (BLEU-1..4, ROUGE-L, similaridade semântica por cosseno de embeddings all-MiniLM-L6-v2) e consistência de estilo (hit@k).
+- Modelos: Llama 2-7B Base/Chat, ChatGLM2-6B, Vicuna-7B-v1.5, Baichuan2-7B Base/Chat, ChatGPT; fine-tuning LoRA e QLoRA nos abertos.
+- Resultados numéricos destacados: ChatGPT zero-shot ROUGE-L 0,312, SemSim 0,723, hit@1 0,593; few-shot ROUGE-L 0,502, SemSim 0,794, hit@1 0,534. Llama 2-7B-Chat few-shot com QLoRA: BLEU-1 0,530, ROUGE-L 0,590, SemSim 0,797 (melhor conhecimento), mas hit@1 0,366. Bases sem instruction tuning (Llama 2 Base, Baichuan2 Base) bem piores; bilíngues (ChatGLM2, Baichuan2) pioram após fine-tuning.
+- Conclusões: (1) few-shot melhora conhecimento; (2) instruction tuning ajuda muito; (3) QLoRA > LoRA em ROUGE-L e semântica; (4) few-shot pode **enfraquecer o estilo** (o exemplo tem estilo de outra pessoa e conflita); (5) ChatGPT é o melhor em estilo apesar de conhecimento menor (atribuído ao RLHF); (6) fine-tuning reduz levemente o estilo (foca conteúdo).
+- Estudo de caso (resposta correta "cinco"): Llama alucina títulos de álbuns inexistentes; ChatGLM2 e Vicuna dão respostas ambíguas com informação redundante; ChatGLM2 troca de idioma (pontuação chinesa, mistura chinês/inglês); Baichuan erra.
+- Limitações: não reproduziram todos os LLMs; templates influenciam e não testaram variantes.
+- Lição para persona: exemplo de diálogo de **outro** personagem contamina o estilo — exemplos devem estar na voz do próprio personagem; e "dar o perfil da Wikipedia + pedir para responder como a pessoa" é exatamente o padrão do Anygoshi quando materializa um assunto.

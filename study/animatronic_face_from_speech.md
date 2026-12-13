@@ -1,0 +1,19 @@
+# C2. "Driving Animatronic Robot Facial Expression From Speech" — Boren Li, Hang Li, Hangxin Liu (BIGAI, arXiv 2403.12670v3, 07/08/2024)
+
+https://arxiv.org/html/2403.12670v3
+
+(Os números no HTML aparecem duplicados pela conversão — ex.: "2121" = 21 —; uso os valores corretos.) Código: github.com/library87/OpenRoboExp.
+
+- Ideia: abordagem centrada na **pele** (skinning) em vez de nos músculos: o objetivo é reproduzir o movimento da superfície, não a anatomia. Usa linear blend skinning (LBS) como representação unificadora para o projeto físico e a síntese de movimento.
+- Crítica a alinhamento por landmarks 3D esparsos: simplifica demais; acopla forma e expressão; topologias diferentes dificultam transferência; edição restrita a landmarks.
+- LBS: `T_R(θ) = T̄_R + B_E^R(θ; E_R)` (rosto neutro + combinação linear de blendshapes); idem para humano `T_H(θ)`. Blendshapes humanos e do robô são **semanticamente alinhados** (mesmo conjunto de expressões, padrão ARKit sem tongue-out), então os mesmos coeficientes θ produzem expressões correspondentes em rostos diferentes → transferência e edição semântica sem retreinar.
+- Projeto cinemático: rosto de bebê; simulador em Blender com topologia ajustável; 21 pontos de controle com 6 GDL limitados (B6DOF): 4 sobrancelhas, 4 pálpebras, 2 olhos, 2 nariz, 2 bochechas, 6 boca, 1 mandíbula.
+- Mecânica: atuação por tendões (cabo de aço de 1,5 mm em conduíte de Teflon de 1,5 mm interno) movendo braços oscilantes; 24 atuadores para olhos, sobrancelhas, nariz, bochechas e boca; mandíbula com 4 atuadores e rótula (articulação + translação 3D); pescoço com 3 (roll, pitch, yaw); máscara de silicone iterada em forma, dureza e espessura.
+- Elétrica: controle a 25 Hz → cada ponto deve percorrer todo o curso em 40 ms; ESP32; 2 placas PCA9685; 31 servos (3 DS3115 de alto torque no pescoço; 28 LFD-01M nas partes finas; 0,12 s/60° a 4,8 V, alimentados por bateria de lítio de 5 V). PC com GPU gera referências e resolve cinemática inversa online.
+- Modelo f(fala) → θ (B blendshapes em [0,1]): (i) codificador de fala por quadro com extrator de logits de fonemas baseado em Wav2vec2 (XLSR-53 ajustado no CommonVoice com 53 idiomas e 392 classes de fonemas; saída a 49 Hz reamostrada para 25 Hz) + fusão temporal de K passos por M = log2 K blocos ResNet (kernel 3, stride 2, H filtros); (ii) codificador de estilo de fala (vetor N-way, FC com H unidades) — estilo = padrões individuais de movimento facial ao falar; (iii) codificador LBS: FC 2H + ReLU, FC H + Sigmoid.
+- Treino: decodificador LBS humano é uma camada FC sem bias, linear, com pesos fixos = blendshapes; perda = MSE em todos os vértices + `w_m` × MSE nos vértices da boca. Dataset VOCASET: 255 frases, 12 sujeitos, 480 sequências a 60 Hz de 3–4 s, malha de 5.023 vértices; reamostrado para 25 Hz; normalizado para um rosto neutro médio; divisão 80/10/10 com 2 sujeitos só no teste.
+- Hiperparâmetros: K = 8 (320 ms), H = 64, robô com U = 4.792 vértices e B = 51 blendshapes; Adam β1 0,9, β2 0,99, lr 1e-4, weight decay 1e-4, w_m = 1, dropout 0,1 após cada FC exceto o sigmoid; 200 épocas, ~3 s/época numa RTX 4090; Wav2vec2 congelado.
+- Inferência: suavização por **filtro passa-baixa Butterworth de 5ª ordem a 7 Hz** sobre os coeficientes; depois decodificador LBS do robô (pesos fixos) → referência para o simulador/IK. Gera coeficientes a mais de 4.000 Hz na GPU.
+- Validação física (VICON): erro mediano por blendshape de 1,76 mm (nariz) a 8,63 mm (mandíbula); boca 3,76 mm, olhos 2,41 mm; piores: "mouth close" e "jaw open". Rastreamento dinâmico (10 sequências, com piscadas aleatórias adicionadas): olho 2,56; sobrancelha 3,39; nariz 1,74; bochecha 3,08; boca 3,86; mandíbula 5,03 mm.
+- Estudo cego: 12 participantes qualificados, 80 pares × 3 vezes, vídeos sem textura: preferiram o gerado em 29,2%, o real em 45,0%, igual em 25,8%.
+- Futuro: sistema muscular genérico trocando só crânio/pele; emoções controláveis; entradas multimodais.

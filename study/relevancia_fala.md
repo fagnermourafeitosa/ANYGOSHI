@@ -1,0 +1,13 @@
+# Relevância para o Anygoshi (Parte C)
+
+- O Anygoshi não tem boca de robô, mas tem um corpo de partículas que "fala". Lições diretamente aplicáveis:
+  - **Energia RMS + suavização** é o que mais rende (C1: método D derrubou o jerk de ~11,8 para 1,0 e subiu PCC de 0,49 para 0,60). Para o Anygoshi: AnalyserNode sobre a saída do Pocket TTS → RMS por quadro → filtro exponencial (ou passa-baixa ~7 Hz como no C2) → amplitude de "respiração"/dilatação das partículas ou do objeto materializado. Isso já dá sincronia convincente sem visemas.
+  - **Inércia no fim da fala** (limitação do C1): continuar o movimento por ~100–300 ms depois que a energia cai (decaimento exponencial em vez de corte) para não parecer que "desligou".
+  - **Curva de transição** `w(τ) = ((1 − cos πτ)/2)^a` (C1) é um easing suave com assimetria ajustável — útil para transições de forma (morph) e para alternar entre estados de fala e silêncio; a = 0,7 segura o estado inicial um pouco mais.
+  - **Movimento de baixa frequência separado do detalhe** (C3): um "balanço" global lento do ser (equivalente ao movimento de cabeça) seguindo a prosódia, mais um tremor fino ligado à energia. Usuários penalizam fortemente corpo congelado (C3: 66,7% "natural" quando a cabeça se move).
+  - **Estilo descrito em texto** (C4): o próprio Claude pode emitir, junto da fala, uma "legenda de estilo" curta (amplitude de movimento, emoção) que o app traduz em parâmetros — exatamente o que <body>/<animation_code> já faz. C4 mostra que descrever **amplitudes** (quanto mexe) controla mais que o rótulo de emoção; vale pedir ao modelo valores de amplitude/energia explícitos e deixar a emoção implícita no áudio/texto. E o estilo pode mudar dentro da mesma fala (por trecho), mantendo continuidade com o estado anterior.
+  - **Representação comum em blendshapes/parâmetros semânticos** (C2): definir um pequeno vocabulário de "blendshapes" do ser (dilatar, contrair, inclinar, espalhar, pulsar, tremer) com coeficientes 0–1; o LLM e o áudio escrevem nesses mesmos coeficientes, e cada forma (rosto, objeto, emoji) os interpreta. Isso desacopla o "o que expressar" do "como cada forma renderiza", como o alinhamento semântico humano↔robô.
+  - Visemas por fonema (C1) só valeriam se o Anygoshi tiver uma "boca"; em pt-BR o agrupamento seria outro (bilabiais p/b/m, labiodentais f/v, arredondadas o/u etc.). O padrão mais barato continua sendo energia RMS.
+- Ligação com o pulso (Parte B): durante a fala, trocar o lub-dub sintético pelo envelope de energia da voz (o objeto "pulsa com a voz"); em silêncio, voltar ao lub-dub calmo. Transição entre os dois com o easing de C1.
+
+---
