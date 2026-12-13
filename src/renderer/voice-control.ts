@@ -1,12 +1,14 @@
-// The voice controls. Microphone: record until a pause, get the transcript and
-// Claude's reply from the main process, then speak it while playing Claude's
-// score: postures, gazes, forms and the animations Claude wrote, timed to the words. New
+// The voice controls. The microphone listens all the time: each utterance, cut
+// at a two-second pause, goes to the main process for the transcript and Claude's
+// reply, which is spoken while playing Claude's score: postures, gazes, forms and
+// the animations Claude wrote, timed to the words. One turn at a time: while a
+// turn runs, nothing new is heard. The mute button stops listening. New
 // conversation: Claude forgets everything. Text goes to the drawer that slides
 // out under the device.
 import type { Moment, VoiceReply } from '../voice';
 import type { Display } from './display';
 import { emojiForeground, Foreground, prepareForeground } from './particles/foreground';
-import { listenUntilPause } from './recording';
+import { VoiceListener } from './recording';
 import { playSpeech } from './speech';
 
 /** The first character when it is an emoji. */
@@ -129,15 +131,17 @@ export function bindVoiceControl(display: Display): (message: string) => void {
     text.close(4);
   }
 
-  function state(id: string, label: string): void {
-    microphone.dataset.state = id;
+  // Muted: the microphone is closed and nothing is heard, until pressed again.
+  let muted = false;
+  let turnRunning = false;
+
+  /** Shows on the mute button whether Anygoshi is listening. */
+  function showMuted(): void {
+    microphone.dataset.state = muted ? 'muted' : 'live';
+    microphone.setAttribute('aria-pressed', String(muted));
+    const label = muted ? 'Microfone desligado. Clique para voltar a ouvir' : 'Ouvindo. Clique para silenciar';
     microphone.setAttribute('aria-label', label);
     microphone.title = label;
-  }
-
-  function busy(value: boolean): void {
-    microphone.disabled = value;
-    reset.disabled = value;
   }
 
   async function speak(reply: VoiceReply): Promise<void> {
@@ -176,7 +180,6 @@ export function bindVoiceControl(display: Display): (message: string) => void {
 
     const reveal = text.reveal(reply.speech);
     display.setActivity('speaking');
-    state('speaking', 'Falando');
     device.classList.add('speaking');
     try {
       await playSpeech(speech, (level, progress) => {
@@ -197,41 +200,23 @@ export function bindVoiceControl(display: Display): (message: string) => void {
     text.close(3);
   }
 
-  microphone.addEventListener('click', async () => {
-    busy(true);
-    state('opening', 'Abrindo microfone');
+  /** One whole turn: transcript, reply and speech. The listener is held meanwhile. */
+  async function turn(wav: ArrayBuffer): Promise<void> {
+    if (turnRunning) return;
+    turnRunning = true;
+    listener.hold();
+    reset.disabled = true;
     try {
-      if (!await window.anygoshi.requestMicrophone()) {
-        notify('Permita o microfone nos Ajustes do Mac.');
-        return;
-      }
-      if (!display.showingBeing) display.showBeing();
-      let wav: ArrayBuffer | undefined;
-      try {
-        wav = await listenUntilPause(() => {
-          state('listening', 'Ouvindo');
-          display.setActivity('listening');
-          text.say('ouvindo…');
-        }, level => display.hear(level));
-      } finally {
-        display.hear(undefined);
-        display.setActivity('idle');
-      }
-      if (!wav) {
-        notify('Não ouvi nada. Tente de novo.');
-        return;
-      }
-
-      state('thinking', 'Pensando');
+      display.hear(undefined);
       text.say('pensando…');
       display.setActivity('thinking');
-      let turn: Awaited<ReturnType<typeof window.anygoshi.converse>>;
+      let result: Awaited<ReturnType<typeof window.anygoshi.converse>>;
       try {
-        turn = await window.anygoshi.converse(wav);
+        result = await window.anygoshi.converse(wav);
       } finally {
         display.setActivity('idle');
       }
-      const { transcript, reply, notice } = turn;
+      const { transcript, reply, notice } = result;
       if (reply) {
         await speak(reply);
       } else {
@@ -239,15 +224,62 @@ export function bindVoiceControl(display: Display): (message: string) => void {
         notify(notice ?? `Ouvi: ${transcript}`);
       }
     } catch (error) {
-      const permissionDenied = error instanceof DOMException && error.name === 'NotAllowedError';
-      notify(permissionDenied ? 'Permita o microfone nos Ajustes do Mac.' : 'Não foi possível processar a fala.');
+      notify('Não foi possível processar a fala.');
       display.relax();
       console.warn('Falha no turno de voz.', error);
     } finally {
-      state('idle', 'Falar');
-      busy(false);
+      turnRunning = false;
+      reset.disabled = false;
+      listener.release();
+    }
+  }
+
+  const listener = new VoiceListener({
+    onSpeechStart() {
+      if (!display.showingBeing) display.showBeing();
+      display.setActivity('listening');
+      text.say('ouvindo…');
+    },
+    onLevel: level => display.hear(level),
+    onUtterance(wav) {
+      display.hear(undefined);
+      void turn(wav);
+    },
+    onDiscard() {
+      display.hear(undefined);
+      display.setActivity('idle');
+      text.close();
+    },
+  });
+
+  async function listen(): Promise<void> {
+    try {
+      if (!await window.anygoshi.requestMicrophone()) throw new DOMException('', 'NotAllowedError');
+      await listener.start();
+      if (turnRunning) listener.hold();
+    } catch (error) {
+      muted = true;
+      showMuted();
+      const permissionDenied = error instanceof DOMException && error.name === 'NotAllowedError';
+      notify(permissionDenied ? 'Permita o microfone nos Ajustes do Mac.' : 'Não foi possível abrir o microfone.');
+      console.warn('Microfone indisponível.', error);
+    }
+  }
+
+  microphone.addEventListener('click', () => {
+    muted = !muted;
+    showMuted();
+    if (muted) {
+      void listener.stop();
+      display.hear(undefined);
+      if (!turnRunning) display.setActivity('idle');
+    } else {
+      void listen();
     }
   });
+
+  showMuted();
+  void listen();
 
   reset.addEventListener('click', async () => {
     await window.anygoshi.resetConversation();

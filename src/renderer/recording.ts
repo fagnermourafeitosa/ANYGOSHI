@@ -1,32 +1,5 @@
 import { maxRecordingSeconds, sampleRate } from '../voice';
 
-export class SpeechPause {
-  private elapsed = 0;
-  private voiceRun = 0;
-  private lastVoice = 0;
-  private noise = 0.003;
-  heardVoice = false;
-
-  add(samples: Float32Array): boolean {
-    const dt = samples.length / sampleRate;
-    this.elapsed += dt;
-    let energy = 0;
-    for (const sample of samples) energy += sample * sample;
-    const level = Math.sqrt(energy / samples.length);
-    if (level > Math.max(0.01, this.noise * 3)) {
-      this.voiceRun += dt;
-      if (this.voiceRun >= 0.12) this.heardVoice = true;
-      if (this.heardVoice) this.lastVoice = this.elapsed;
-    } else {
-      this.voiceRun = 0;
-      this.noise += (Math.min(level, 0.008) - this.noise) * 0.05;
-    }
-
-    if (this.elapsed >= maxRecordingSeconds) return true;
-    return this.heardVoice ? this.elapsed - this.lastVoice >= 1.1 : this.elapsed >= 8;
-  }
-}
-
 function toWav(chunks: Float32Array[]): ArrayBuffer {
   const samples = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
   const data = new ArrayBuffer(44 + samples * 2);
@@ -53,54 +26,142 @@ function toWav(chunks: Float32Array[]): ArrayBuffer {
   return data;
 }
 
-/**
- * Records until the speaker pauses. Resolves with a 16 kHz mono WAV, or undefined
- * if nobody spoke. `onLevel` gets the loudness (RMS) of each captured chunk.
- */
-export async function listenUntilPause(
-  onListening: () => void,
-  onLevel: (level: number) => void = () => {},
-): Promise<ArrayBuffer | undefined> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-  });
-  let context: AudioContext | undefined;
-  try {
-    context = new AudioContext({ sampleRate });
-    await context.audioWorklet.addModule(new URL('./mic-worklet.js', document.baseURI));
-    const capture = new AudioWorkletNode(context, 'anygoshi-microphone');
-    const microphone = context.createMediaStreamSource(stream);
-    microphone.connect(capture);
-    capture.connect(context.destination);
-    await context.resume();
+// How the listener cuts what the person says into separate utterances.
+const chunkSeconds = 1024 / sampleRate;
+// Voice must last this long to count, so clicks and coughs are ignored.
+const voiceToStart = 0.15;
+// Audio kept from just before the voice started, so the first syllable is not cut.
+const preRollSeconds = 0.4;
+// A pause this long ends the utterance.
+const pauseToEnd = 2;
+// Silence kept after the last word.
+const tailSeconds = 0.3;
+// Shorter than this in total voice and it was not speech.
+const minVoiceSeconds = 0.3;
 
-    const pause = new SpeechPause();
-    const chunks: Float32Array[] = [];
-    onListening();
-    await new Promise<void>((resolve, reject) => {
-      const timeout = window.setTimeout(() => finish(), (maxRecordingSeconds + 1) * 1000);
-      function finish(error?: Error): void {
-        window.clearTimeout(timeout);
-        capture.port.onmessage = null;
-        if (error) reject(error);
-        else resolve();
-      }
-      for (const track of stream.getTracks()) {
-        track.addEventListener('ended', () => finish(new Error('O microfone desconectou.')), { once: true });
-      }
-      capture.onprocessorerror = () => finish(new Error('Falha na captura de voz.'));
-      capture.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
-        chunks.push(data);
-        let energy = 0;
-        for (const sample of data) energy += sample * sample;
-        onLevel(Math.sqrt(energy / data.length));
-        if (pause.add(data)) finish();
-      };
+type ListenerEvents = {
+  /** Someone started speaking: an utterance is being recorded. */
+  onSpeechStart(): void;
+  /** Loudness of each chunk while an utterance is being recorded. */
+  onLevel(level: number): void;
+  /** An utterance ended with a pause: a 16 kHz mono WAV. */
+  onUtterance(wav: ArrayBuffer): void;
+  /** Speech was too short to send. */
+  onDiscard(): void;
+};
+
+/**
+ * Listens to the microphone all the time and cuts it into utterances: recording
+ * starts when the person speaks and ends after a pause of two seconds. While held,
+ * it hears nothing, so a turn never overlaps the next one and Anygoshi never
+ * hears its own voice.
+ */
+export class VoiceListener {
+  private stream?: MediaStream;
+  private context?: AudioContext;
+  private held = false;
+  private noise = 0.003;
+  private voiceRun = 0;
+  private preRoll: Float32Array[] = [];
+  private recording?: { chunks: Float32Array[]; elapsed: number; lastVoice: number; voiced: number };
+
+  constructor(private readonly events: ListenerEvents) {}
+
+  get running(): boolean {
+    return this.stream !== undefined;
+  }
+
+  /** Opens the microphone. Rejects when it cannot be opened. */
+  async start(): Promise<void> {
+    if (this.stream) return;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
     });
-    if (!pause.heardVoice) return undefined;
-    return toWav(chunks);
-  } finally {
-    for (const track of stream.getTracks()) track.stop();
+    const context = new AudioContext({ sampleRate });
+    try {
+      await context.audioWorklet.addModule(new URL('./mic-worklet.js', document.baseURI));
+      const capture = new AudioWorkletNode(context, 'anygoshi-microphone');
+      context.createMediaStreamSource(stream).connect(capture);
+      capture.connect(context.destination);
+      capture.port.onmessage = ({ data }: MessageEvent<Float32Array>) => this.add(data);
+      await context.resume();
+    } catch (error) {
+      for (const track of stream.getTracks()) track.stop();
+      await context.close();
+      throw error;
+    }
+    this.stream = stream;
+    this.context = context;
+    this.reset();
+  }
+
+  /** Closes the microphone, dropping anything half recorded. */
+  async stop(): Promise<void> {
+    const { stream, context } = this;
+    this.stream = undefined;
+    this.context = undefined;
+    this.reset();
+    for (const track of stream?.getTracks() ?? []) track.stop();
     await context?.close();
+  }
+
+  /** Stops hearing until `release`, dropping anything half recorded. */
+  hold(): void {
+    this.held = true;
+    this.reset();
+  }
+
+  release(): void {
+    this.held = false;
+    this.reset();
+  }
+
+  private reset(): void {
+    this.voiceRun = 0;
+    this.preRoll = [];
+    this.recording = undefined;
+  }
+
+  private add(samples: Float32Array): void {
+    if (this.held) return;
+    let energy = 0;
+    for (const sample of samples) energy += sample * sample;
+    const level = Math.sqrt(energy / samples.length);
+    const voiced = level > Math.max(0.01, this.noise * 3);
+    if (!voiced) this.noise += (Math.min(level, 0.008) - this.noise) * 0.05;
+
+    const recording = this.recording;
+    if (!recording) {
+      this.preRoll.push(samples);
+      if (this.preRoll.length > Math.ceil(preRollSeconds / chunkSeconds)) this.preRoll.shift();
+      this.voiceRun = voiced ? this.voiceRun + chunkSeconds : 0;
+      if (this.voiceRun >= voiceToStart) {
+        const chunks = this.preRoll;
+        const elapsed = chunks.length * chunkSeconds;
+        this.recording = { chunks, elapsed, lastVoice: elapsed, voiced: this.voiceRun };
+        this.preRoll = [];
+        this.events.onSpeechStart();
+      }
+      return;
+    }
+
+    recording.chunks.push(samples);
+    recording.elapsed += chunkSeconds;
+    if (voiced) {
+      recording.lastVoice = recording.elapsed;
+      recording.voiced += chunkSeconds;
+    }
+    this.events.onLevel(level);
+    const paused = recording.elapsed - recording.lastVoice >= pauseToEnd;
+    if (!paused && recording.elapsed < maxRecordingSeconds) return;
+
+    this.reset();
+    if (recording.voiced < minVoiceSeconds) {
+      this.events.onDiscard();
+      return;
+    }
+    // Keep only a short silence after the last word.
+    const keep = Math.ceil((recording.lastVoice + tailSeconds) / chunkSeconds);
+    this.events.onUtterance(toWav(recording.chunks.slice(0, keep)));
   }
 }

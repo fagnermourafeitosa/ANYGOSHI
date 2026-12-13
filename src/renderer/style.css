@@ -53,20 +53,20 @@ canvas {
 .voice-button {
   position: absolute;
   z-index: 1;
-  bottom: 10px;
-  left: 50%;
+  top: 14px;
+  right: 14px;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  transform: translateX(-50%);
-  border: 1px solid #5d5035;
+  border: 1px solid #3d3527;
   border-radius: 50%;
-  background: #1a1711;
-  color: #e1bb59;
+  background: #15130f;
+  color: #a88d4f;
   cursor: pointer;
-  transition: opacity 0.3s, transform 0.3s;
+  app-region: no-drag;
+  transition: opacity 0.3s, color 0.3s, border-color 0.3s;
 }
 
 .voice-button:hover:not(:disabled),
@@ -80,29 +80,27 @@ canvas {
   outline-offset: 3px;
 }
 
-.voice-button[data-state="listening"] {
-  color: #201609;
-  border-color: #f2c871;
-  background: #e1ad43;
-  box-shadow: 0 0 0 4px #e1ad432d;
+/* Muted: the microphone is closed; a slash crosses the icon. */
+.voice-button[data-state="muted"] {
+  color: #6f6250;
 }
 
-.voice-button[data-state="thinking"],
-.voice-button[data-state="speaking"] {
-  color: #f6d487;
-  border-color: #9b783c;
-}
-
-.voice-button:disabled {
-  cursor: default;
+.voice-button[data-state="muted"]::after {
+  position: absolute;
+  width: 18px;
+  height: 1.5px;
+  content: '';
+  transform: rotate(-45deg);
+  border-radius: 1px;
+  background: #d9725a;
 }
 
 .microphone {
   position: relative;
   box-sizing: border-box;
-  width: 12px;
-  height: 10px;
-  margin-top: 2px;
+  width: 10px;
+  height: 8px;
+  margin-top: 1px;
   border: 1.5px solid currentColor;
   border-top: 0;
   border-radius: 0 0 7px 7px;
@@ -120,7 +118,7 @@ canvas {
 .microphone::before {
   top: -4px;
   width: 4px;
-  height: 10px;
+  height: 8px;
   border-radius: 3px;
 }
 
@@ -133,8 +131,8 @@ canvas {
 .reset-button {
   position: absolute;
   z-index: 1;
+  top: 50px;
   right: 14px;
-  bottom: 14px;
   display: grid;
   place-items: center;
   width: 28px;
@@ -145,6 +143,7 @@ canvas {
   background: #15130f;
   color: #a88d4f;
   cursor: pointer;
+  app-region: no-drag;
   transition: opacity 0.3s, transform 0.3s;
 }
 
@@ -169,19 +168,11 @@ canvas {
   opacity: 0.4;
 }
 
-/* While Anygoshi speaks, the controls step aside. */
-.device.speaking .voice-button,
+/* While Anygoshi speaks, the reset button steps aside; mute stays at hand. */
 .device.speaking .reset-button {
   opacity: 0;
   pointer-events: none;
-}
-
-.device.speaking .voice-button {
-  transform: translate(-50%, 6px);
-}
-
-.device.speaking .reset-button {
-  transform: translateY(6px);
+  transform: translateY(-6px);
 }
 
 /*
