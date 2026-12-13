@@ -48,7 +48,7 @@ const animation = z.object({
   name: z.string().describe('snake_case name; an existing name with empty point and body reuses that animation.'),
   strength: z.number().describe('-1 to 1'),
   direction: z.number().describe('Degrees on screen: 0 up, 90 right, 180 down, 270 left.'),
-  duration: z.number().describe('Seconds, 0.2 to 8. The longest animation of a moment usually lasts until the next moment: words until then / 2.5.'),
+  duration: z.number().describe('Seconds, 0.2 to 8: as long as the gesture or feeling lasts. The voice speaks about 2.5 words per second.'),
   point: z.string().describe('Body of the per-point function (p, c, noise). Empty if unused.'),
   body: z.string().describe('Body of the per-frame function (b, c, noise). Empty if unused.'),
 });
@@ -56,6 +56,7 @@ const animation = z.object({
 const replySchema = z.object({
   speech: z.string().describe('What Anygoshi says out loud, in Brazilian Portuguese.'),
   moments: z.array(z.object({
+    intent: z.string().describe('Written first: what you feel here and how a person or animal would show it with the body, in one short sentence.'),
     at_word: z.number().int().describe('Index of the word in speech where this moment starts, counting from 0, splitting on spaces.'),
     posture,
     gaze: z.enum(gazes),

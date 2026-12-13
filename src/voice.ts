@@ -59,6 +59,8 @@ export interface Animation {
 
 /** A keyframe of the performance, starting at a word of the speech. */
 export interface Moment {
+  /** What the character feels here and how it would show it physically, written before the motion. */
+  intent: string;
   /** Index of the word in `speech` (split on spaces, from 0) where this starts. */
   at_word: number;
   posture: Posture;
