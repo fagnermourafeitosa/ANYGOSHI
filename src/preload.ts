@@ -7,7 +7,7 @@ const bridge: AnygoshiBridge = {
   loadPortraitFrame: id => ipcRenderer.invoke(channels.portraitFrame, id),
   requestMicrophone: () => ipcRenderer.invoke(channels.microphone),
   requestCamera: () => ipcRenderer.invoke(channels.camera),
-  converse: (wav, dev) => ipcRenderer.invoke(channels.turn, wav, dev),
+  converse: (wav, dev, before) => ipcRenderer.invoke(channels.turn, wav, dev, before),
   onDevJob: listener => {
     ipcRenderer.on(channels.devJob, (_, note: string) => listener(note));
   },

@@ -21,6 +21,8 @@ import { AnimationHost } from './animation-host';
 import type { Point } from './particles/shape';
 import type { Particle } from './particles/swarm';
 
+import { IdleLife, type IdleShift } from './idle/life';
+
 const noise = createNoise3D();
 const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low, value));
 const approach = (current: number, target: number, dt: number, time: number) =>
@@ -120,6 +122,10 @@ export class Being {
   private spinAngle = 0;
   private arrival = 0;
   private readonly animations = new AnimationHost();
+  // Life in the silence (idle.ts), and what it was doing when the owner last spoke.
+  private readonly idle = new IdleLife();
+  private idleShift: IdleShift = { posture: {} };
+  private idleNote?: string;
 
   // The eyes reach where they look first; the head turns after them, slower.
   private gazeX = 0;
@@ -286,7 +292,23 @@ export class Being {
     this.feltAt = this.time;
   }
 
+  /** What it was doing on its own when the owner last started talking, once. */
+  takeIdleNote(): string | undefined {
+    const note = this.idleNote;
+    this.idleNote = undefined;
+    return note;
+  }
+
   setActivity(activity: Activity): void {
+    // Interrupted in its own quiet: it wakes, reacts, and remembers what it was doing.
+    if (activity === 'listening' && this.activity === 'idle') {
+      const dozing = this.idle.dozing;
+      this.idleNote = this.idle.interrupt(this.time, this.mood);
+      if (dozing) {
+        this.startBlink();
+        this.blinkAgain = true;
+      }
+    }
     // The person started talking: it turns to them, eyes widening a little.
     if (activity === 'listening' && this.activity !== 'listening') {
       this.attentionAt = this.time;
@@ -318,6 +340,8 @@ export class Being {
     this.time += dt;
     this.mood = fade(this.feeling, this.time - this.feltAt);
     this.arrival = Math.min(1, this.arrival + dt / 1.4);
+    const free = this.activity === 'idle' && this.speech === undefined && !this.animations.gesturing;
+    this.idleShift = this.idle.step(dt, this.time, free, this.mood, reducedMotion);
     this.ease(dt, reducedMotion);
     this.look(dt, pointer);
     this.blink(dt);
@@ -395,7 +419,7 @@ export class Being {
     };
     for (const key of Object.keys(rest) as (keyof Posture)[]) {
       const [low, high] = postureRanges[key];
-      let goal = clamp(this.pose[key] + (shift[key] ?? 0) + (tint[key] ?? 0), low, high);
+      let goal = clamp(this.pose[key] + (shift[key] ?? 0) + (tint[key] ?? 0) + (this.idleShift.posture[key] ?? 0), low, high);
       if (reducedMotion && (key === 'energy' || key === 'spin' || key === 'bounce' || key === 'pulses')) goal = 0;
       this.posture[key] = approach(this.posture[key], goal, dt, 0.4);
     }
@@ -492,6 +516,9 @@ export class Being {
     } else if (pointer) {
       this.lookX = clamp((pointer.x - halfWidth) / halfWidth * 1.3, -1, 1);
       this.lookY = clamp((pointer.y - halfHeight) / halfHeight * 1.3, -1, 1);
+    } else if (this.idleShift.look && this.activity === 'idle') {
+      // Its own idea of where to look, in the silence.
+      [this.lookX, this.lookY] = this.idleShift.look;
     } else if (recentFace) {
       // The camera faces the person, so their right is the image's left.
       const jitter = this.untilGlance <= 0;

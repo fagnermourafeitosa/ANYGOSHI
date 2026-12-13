@@ -30,7 +30,8 @@ export interface AnygoshiBridge {
   /** Asks macOS for the camera, used only to find where the person's face is. */
   requestCamera(): Promise<boolean>;
   /** Transcribes a 16 kHz mono WAV and asks Claude for a reply, in dev mode when `dev`. */
-  converse(wav: ArrayBuffer, dev: boolean): Promise<VoiceTurn>;
+  /** `before`: what Anygoshi was doing on its own when the owner started talking. */
+  converse(wav: ArrayBuffer, dev: boolean, before?: string): Promise<VoiceTurn>;
   /** Called when a spec handed to Claude Code is done, with a note for Anygoshi. */
   onDevJob(listener: (note: string) => void): void;
   /** Has Anygoshi answer a note from the app (in dev mode), to be spoken. */

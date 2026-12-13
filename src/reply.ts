@@ -86,7 +86,8 @@ const replySchema = z.object({
 const clock = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeStyle: 'short' });
 
 export interface Conversation {
-  reply(transcript: string, signal: AbortSignal): Promise<{ reply: VoiceReply; mood: Mood }>;
+  /** `before`: what Anygoshi was doing on its own when the owner spoke, if anything. */
+  reply(transcript: string, signal: AbortSignal, before?: string): Promise<{ reply: VoiceReply; mood: Mood }>;
   /** Forgets everything said so far. */
   reset(): void;
 }
@@ -126,12 +127,12 @@ export function createConversation(self: Self, dev?: DevMode): Conversation {
   const system = dev ? `${instructions}\n\n${devInstructions}` : instructions;
 
   return {
-    async reply(transcript, signal) {
+    async reply(transcript, signal, before) {
       client ??= new Anthropic({ apiKey: await apiKey() });
       const { mood, color } = self;
       const turn: Anthropic.Beta.BetaMessageParam = {
         role: 'user',
-        content: `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ', your original gold' : ''}]\n${transcript}`,
+        content: `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ', your original gold' : ''}]\n${before ? `[before the owner spoke: ${before}]\n` : ''}${transcript}`,
       };
       // This turn's exchanges: the owner's words, then any tool calls and their results.
       const exchange: Anthropic.Beta.BetaMessageParam[] = [turn];

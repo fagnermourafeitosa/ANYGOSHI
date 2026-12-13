@@ -183,6 +183,11 @@ export class Display {
     this.being.lookTo(gaze);
   }
 
+  /** What the being was doing on its own when the owner last started talking, once. */
+  takeIdleNote(): string | undefined {
+    return this.being.takeIdleNote();
+  }
+
   /** Lets go of held animations by name; "*" lets go of all. */
   release(names: string[]): void {
     this.being.releaseAnimations(names);

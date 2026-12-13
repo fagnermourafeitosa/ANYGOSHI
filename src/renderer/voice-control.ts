@@ -237,7 +237,8 @@ export function bindVoiceControl(display: Display): (message: string) => void {
 
   /** One whole turn: transcript, reply and speech. The listener is held meanwhile. */
   async function turn(wav: ArrayBuffer): Promise<void> {
-    await runTurn(() => window.anygoshi.converse(wav, devMode));
+    const before = display.takeIdleNote();
+    await runTurn(() => window.anygoshi.converse(wav, devMode, before));
   }
 
   // Notes from the app (a spec finished implementing) wait for a quiet moment.
@@ -298,6 +299,8 @@ export function bindVoiceControl(display: Display): (message: string) => void {
       void turn(wav);
     },
     onDiscard() {
+      // Not a turn after all: what it was doing is no longer news.
+      display.takeIdleNote();
       display.hear(undefined);
       display.setActivity('idle');
       text.close();

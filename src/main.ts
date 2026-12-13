@@ -107,14 +107,15 @@ function openDisplay(): void {
   // these, in order, instead of what the microphone heard.
   const testQuestions = process.env.ANYGOSHI_TEST_QUESTIONS?.split('|') ?? [];
 
-  async function converse(audio: unknown, dev: unknown): Promise<VoiceTurn> {
+  async function converse(audio: unknown, dev: unknown, before: unknown): Promise<VoiceTurn> {
     const heard = Date.now();
     const transcript = testQuestions.shift() ?? await transcribe(audio, voice.signal);
     const hearMs = Date.now() - heard;
     if (!transcript) return { transcript, notice: 'Não entendi a fala. Tente de novo.' };
     try {
       const started = Date.now();
-      const { reply, mood } = await (dev === true ? devConversation : conversation).reply(transcript, voice.signal);
+      const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
+      const { reply, mood } = await (dev === true ? devConversation : conversation).reply(transcript, voice.signal, doing);
       const thinkMs = Date.now() - started;
       // For tuning the prompt: ANYGOSHI_LOG_REPLIES=1 prints every reply with its time.
       if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: thinkMs, reply }, null, 1));
@@ -140,7 +141,7 @@ function openDisplay(): void {
     process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone'));
   ipc.handle(channels.camera, () =>
     process.platform !== 'darwin' || systemPreferences.askForMediaAccess('camera'));
-  ipc.handle(channels.turn, (_, audio, dev) => converse(audio, dev));
+  ipc.handle(channels.turn, (_, audio, dev, before) => converse(audio, dev, before));
   // A note from the app itself (a finished job), answered in dev mode and spoken.
   ipc.handle(channels.announce, async (_, note): Promise<VoiceTurn> => {
     const transcript = `[note from the app, not the owner's words] ${String(note)}\nTell the owner in a few words, then wait for them.`;
