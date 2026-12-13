@@ -29,6 +29,8 @@ export type ToWorker =
   | { type: 'release'; names: string[]; time: number }
   | { type: 'stop' }
   | { type: 'reset' }
+  /** Animations from earlier conversations, to know by name. */
+  | { type: 'learn'; animations: { name: string; point: string; body: string }[] }
   /** Four numbers per point: x, y, z in body units, then the node index (-1 for an eye). */
   | { type: 'frame'; time: number; points: Float32Array };
 

@@ -233,5 +233,13 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
     running = [];
     join = 'end';
     seed();
+  } else if (message.type === 'learn') {
+    for (const known of message.animations) {
+      try {
+        library.set(String(known.name).slice(0, 60), compile(known.point ?? '', known.body ?? ''));
+      } catch (error) {
+        send({ type: 'error', name: known.name, message: String(error) });
+      }
+    }
   } else if (message.type === 'frame') frame(message.time, message.points);
 };

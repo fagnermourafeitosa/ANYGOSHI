@@ -1,0 +1,112 @@
+// The life between conversations: when one starts and ends, what is written
+// down as it happens, and summing it up afterwards. A conversation ends when
+// the owner starts a new one, after a long silence, or when the app closes;
+// it is summed up in the background. What was not summed up (the app closed
+// too fast) is summed up at the next start.
+import { moodBaseline, type MoodState } from '../mood';
+import type { VoiceReply } from '../voice';
+import { sumUpEpisode } from './consolidate';
+import { createRecall } from './recall';
+import { openMemory, type SavedAnimation } from './store';
+
+// After this long without talking, the next words start a new conversation.
+const silenceEndsConversation = 30 * 60_000;
+// Animations handed back to the body at start, to reuse by name.
+const repertoireSize = 30;
+
+export function createLife(file: string, log: (line: string) => void) {
+  const memory = openMemory(file);
+  const recall = createRecall(memory);
+  let episode: number | undefined;
+  let lastTurn = 0;
+  let mentioned = new Set<number>();
+  const summing = new Set<Promise<void>>();
+  // Called when a conversation ends, so the next one starts fresh.
+  let onConversationEnd: () => void = () => {};
+  // The mood of the window that talks; its resting point is Anygoshi's own.
+  let mood: MoodState | undefined;
+
+  function sumUp(id: number): Promise<void> {
+    const job = sumUpEpisode(memory, id)
+      .then(kept => {
+        if (!kept) return;
+        mood?.setBaseline(memory.baseline() ?? moodBaseline);
+        log(`[memória] conversa ${id} guardada · ${memory.facts().length} fatos`);
+      })
+      .catch(error => console.warn('Não foi possível guardar a conversa; tento de novo na próxima vez.', error))
+      .finally(() => summing.delete(job));
+    summing.add(job);
+    return job;
+  }
+
+  /** Ends the conversation under way, if any, and sums it up in the background. */
+  function close(): void {
+    if (episode === undefined) return;
+    const id = episode;
+    episode = undefined;
+    mentioned = new Set();
+    void sumUp(id);
+  }
+
+  return {
+    /** Sums up what an earlier run left behind. */
+    async start(): Promise<void> {
+      for (const { id } of memory.unsummed()) await sumUp(id);
+    },
+
+    /** Gives the window's mood its resting point, and keeps it up to date. */
+    attach(state: MoodState): void {
+      mood = state;
+      state.setBaseline(memory.baseline() ?? moodBaseline);
+      state.reset();
+    },
+
+    /** Called when a conversation ends, so the Claude conversation can start over. */
+    onEnd(listener: () => void): void {
+      onConversationEnd = listener;
+    },
+
+    /** The hooks for the conversation (see reply.ts). */
+    remembering: {
+      opening: () => recall.opening(),
+      remind: (words: string) => recall.remind(words, mentioned),
+    },
+
+    /** Before a turn: after a long silence, the old conversation ends here. */
+    beforeTurn(): void {
+      if (episode !== undefined && Date.now() - lastTurn > silenceEndsConversation) {
+        close();
+        onConversationEnd();
+      }
+    },
+
+    /** Writes a turn down as it happens, and keeps the animations Claude wrote. */
+    record(heard: string, reply: VoiceReply): void {
+      episode ??= memory.openEpisode();
+      memory.addTurn(episode, heard, reply.speech);
+      lastTurn = Date.now();
+      for (const moment of reply.moments ?? []) {
+        for (const animation of moment.animations ?? []) {
+          const name = String(animation.name ?? '').slice(0, 60);
+          if (name) memory.useAnimation(name, animation.point ?? '', animation.body ?? '');
+        }
+      }
+    },
+
+    /** The owner started a new conversation. */
+    close,
+
+    /** Ends the conversation and waits, up to `ms`, for every summary to be kept. */
+    async flush(ms: number): Promise<void> {
+      close();
+      await Promise.race([Promise.allSettled([...summing]), new Promise(resolve => setTimeout(resolve, ms))]);
+    },
+
+    /** The animations it made, for the body to know them by name. */
+    repertoire(): SavedAnimation[] {
+      return memory.animations(repertoireSize);
+    },
+  };
+}
+
+export type Life = ReturnType<typeof createLife>;

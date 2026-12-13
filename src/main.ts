@@ -15,6 +15,7 @@ import { createPrefetch } from './prefetch';
 import { inputSize } from './segmentation';
 import type { VoiceTurn } from './voice';
 import { describeMood, moodNames } from './mood';
+import { createLife, type Life } from './memory/life';
 
 const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
@@ -58,7 +59,7 @@ function noticeFor(error: unknown): string {
   return 'O Claude não conseguiu responder agora.';
 }
 
-function openDisplay(): void {
+function openDisplay(life: Life): void {
   const width = 320;
   const height = 346 + (debug ? debugPanelHeight : 0);
   // The tallest screen fits the biggest zoom; the window opens there.
@@ -84,7 +85,10 @@ function openDisplay(): void {
   // Two separate conversations of the same creature: normal mode has no tools;
   // dev mode has the local tools to read its own code and propose specs.
   const self = createSelf();
-  const conversation = createConversation(self);
+  life.attach(self.mood);
+  // Normal mode remembers: the long memory comes into each conversation.
+  const conversation = createConversation(self, undefined, life.remembering);
+  life.onEnd(() => conversation.reset());
   // When a spec handed to Claude Code is done, Anygoshi is told and tells the owner.
   const jobs = createDevJobs(app.getAppPath(), result => {
     if (debug) console.log(`[dev] ${result.ok ? 'implementado' : 'falhou'} ${result.spec} → ${result.branch} (${result.worktree})`);
@@ -123,6 +127,7 @@ function openDisplay(): void {
     try {
       const started = Date.now();
       const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
+      if (dev !== true) life.beforeTurn();
       let earlyMs: number | undefined;
       const { reply, mood } = await (dev === true ? devConversation : conversation).reply(transcript, voice.signal, doing, early => {
         earlyMs = Date.now() - started;
@@ -131,6 +136,7 @@ function openDisplay(): void {
         if (!window.isDestroyed()) window.webContents.send(channels.early, early);
       });
       const thinkMs = Date.now() - started;
+      if (dev !== true) life.record(transcript, reply);
       // For tuning the prompt: ANYGOSHI_LOG_REPLIES=1 prints every reply with its time.
       if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: thinkMs, reply }, null, 1));
       if (debug) {
@@ -139,7 +145,7 @@ function openDisplay(): void {
         console.log(`        humor Δ ${change || 'nenhum'}${reply.mood.why ? ` (${reply.mood.why})` : ''} → agora: ${describeMood(mood)}`);
         console.log(`        formas ${reply.moments.map(moment => moment.form).join(',')}${reply.keep_form ? ' (fica)' : ''}${reply.moments.some(moment => moment.animations.some(a => a.hold)) ? ' · forma presa' : ''}${reply.color ? ` · cor ${reply.color}` : ''}${reply.image_url || reply.image_search ? ` · imagem "${reply.image_search}" ${reply.image_url}` : ''}`);
       }
-      return { transcript, reply, mood, timing: { hearMs, thinkMs } };
+      return { transcript, reply, mood, baseline: self.mood.baseline, timing: { hearMs, thinkMs } };
     } catch (error) {
       console.error('Falha ao gerar a resposta.', error);
       return { transcript, notice: noticeFor(error) };
@@ -174,10 +180,15 @@ function openDisplay(): void {
   });
   ipc.handle(channels.debug, () => debug);
   ipc.handle(channels.reset, () => {
+    life.close();
     conversation.reset();
     devConversation.reset();
     self.mood.reset();
+    return self.mood.baseline;
   });
+  ipc.handle(channels.remembered, () => ({ baseline: self.mood.baseline, animations: life.repertoire() }));
+  // Closing the window ends the conversation.
+  window.on('closed', () => life.close());
   ipc.handle(channels.synthesize, (_, text) => prefetch.speech(String(text ?? '')));
 
   window.loadFile(join(__dirname, 'renderer', 'index.html')).catch((error: unknown) => {
@@ -188,9 +199,22 @@ function openDisplay(): void {
 
 void app.whenReady().then(() => {
   warmUpVoice();
-  openDisplay();
+  // The long memory, in one SQLite file in the app's data folder.
+  const life = createLife(join(app.getPath('userData'), 'memory.sqlite'), line => { if (debug) console.log(line); });
+  void life.start();
+  openDisplay(life);
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) openDisplay();
+    if (BrowserWindow.getAllWindows().length === 0) openDisplay(life);
+  });
+  // Before quitting, the conversation under way is summed up (for a few seconds at most).
+  let kept = false;
+  app.on('before-quit', event => {
+    if (kept) return;
+    event.preventDefault();
+    void life.flush(10_000).finally(() => {
+      kept = true;
+      app.quit();
+    });
   });
 });
 

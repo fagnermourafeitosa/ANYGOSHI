@@ -1,7 +1,7 @@
 // The display's public API. Inputs (keyboard, paste, voice, and future events)
 // call these methods; nothing else touches the swarm directly.
 import type { PortraitFrameId } from '../portrait-frames';
-import { type Animation, type Gaze, moods, type Posture } from '../voice';
+import { type Animation, type Gaze, type KnownAnimation, moods, type Posture } from '../voice';
 import type { Mood } from '../mood';
 import { Activity, Being, SeenFace } from './being';
 import { Content } from './particles/composition';
@@ -211,6 +211,16 @@ export class Display {
   /** Anygoshi's mood after a reply; the being shows it in its reflexes. */
   setMood(mood: Mood): void {
     this.being.setMood(mood);
+  }
+
+  /** Its resting mood, where the feelings settle. */
+  setBaseline(baseline: Mood): void {
+    this.being.setBaseline(baseline);
+  }
+
+  /** Animations it made in earlier conversations, to reuse by name. */
+  learnAnimations(animations: KnownAnimation[]): void {
+    this.being.learnAnimations(animations);
   }
 
   /** The being back to its neutral posture. */

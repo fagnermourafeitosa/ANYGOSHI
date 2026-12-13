@@ -22,13 +22,13 @@ import { devTools } from './dev-tools';
 import { type Mood, MoodState, moodNames } from './mood';
 import { defaultColor, type EarlyReply, forms, gazes, parseColor, postureRanges, VoiceReply } from './voice';
 
-const model = 'claude-sonnet-5-5';
+export const model = 'claude-sonnet-5-5';
 // Store the key with: security add-generic-password -U -s anygoshi -a anthropic -w
 export const keychain = { service: 'anygoshi', account: 'anthropic' };
 
 export class MissingKeyError extends Error {}
 
-async function apiKey(): Promise<string> {
+export async function apiKey(): Promise<string> {
   if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY;
   if (process.platform === 'darwin') {
     try {
@@ -134,6 +134,14 @@ export interface DevMode {
   onTool(name: string, input: unknown): void;
 }
 
+/** What the long memory adds to a conversation (see memory/recall.ts). */
+export interface Remembering {
+  /** Everything kept, for the first turn of a conversation. */
+  opening(): string;
+  /** Older conversations the owner's words bring back, once each, or undefined. */
+  remind(words: string): string | undefined;
+}
+
 // A turn in dev mode may look things up a few times before answering; on the
 // last round the tools are switched off, so it answers with what it found.
 const maxToolRounds = 6;
@@ -143,7 +151,7 @@ const maxToolRounds = 6;
  * its own history and its own system prompt (the normal one plus dev-prompt.md),
  * and the local tools: Claude may call them several times before its reply.
  */
-export function createConversation(self: Self, dev?: DevMode): Conversation {
+export function createConversation(self: Self, dev?: DevMode, remembering?: Remembering): Conversation {
   // Created on first use, so the app opens even before a key is stored.
   let client: Anthropic | undefined;
   const history: Anthropic.Beta.BetaMessageParam[] = [];
@@ -153,9 +161,14 @@ export function createConversation(self: Self, dev?: DevMode): Conversation {
     async reply(transcript, signal, before, onEarly) {
       client ??= new Anthropic({ apiKey: await apiKey() });
       const { mood, color } = self;
+      // The long memory: all of it when a conversation starts, then what the words bring back.
+      const remembered = remembering ? [
+        ...(history.length ? [] : [remembering.opening()]),
+        remembering.remind(transcript),
+      ].filter(Boolean).map(note => `${note}\n`).join('') : '';
       const turn: Anthropic.Beta.BetaMessageParam = {
         role: 'user',
-        content: `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ', your original gold' : ''}]\n${before ? `[before the owner spoke: ${before}]\n` : ''}${transcript}`,
+        content: `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ', your original gold' : ''}]\n${remembered}${before ? `[before the owner spoke: ${before}]\n` : ''}${transcript}`,
       };
       // This turn's exchanges: the owner's words, then any tool calls and their results.
       const exchange: Anthropic.Beta.BetaMessageParam[] = [turn];

@@ -7,7 +7,6 @@
 // its own code and research and proposes specs. New conversation: Claude
 // forgets everything, in both modes. Text goes to the drawer that slides
 // out under the device.
-import { moodBaseline } from '../mood';
 import { type EarlyReply, type Moment, parseColor, sentences, type VoiceReply } from '../voice';
 import type { Display } from './display';
 import { emojiForeground, Foreground, prepareForeground } from './particles/foreground';
@@ -344,6 +343,7 @@ export function bindVoiceControl(display: Display): (message: string) => void {
         console.warn('A resposta falhou depois de começar a falar.', done.error);
       } else {
         const { transcript, reply, mood, notice } = done.result;
+        if (done.result.baseline) display.setBaseline(done.result.baseline);
         if (mood) display.setMood(mood);
         debugTurn({ change: reply?.mood, timing: done.result.timing, picture: reply?.moments.some(moment => moment.form === 'image') ? 'buscando…' : 'nenhuma' });
         if (!speaking) {
@@ -441,6 +441,12 @@ export function bindVoiceControl(display: Display): (message: string) => void {
 
   showMuted();
   void listen();
+  // What the body keeps from earlier conversations.
+  void window.anygoshi.remembered().then(({ baseline, animations }) => {
+    display.setBaseline(baseline);
+    display.setMood(baseline);
+    display.learnAnimations(animations);
+  });
   // With DEBUG=1 and ANYGOSHI_TEST_QUESTIONS, a turn can be started from the
   // console without speaking: the main process answers the next test question.
   void window.anygoshi.debugMode().then(debug => {
@@ -448,12 +454,13 @@ export function bindVoiceControl(display: Display): (message: string) => void {
   });
 
   reset.addEventListener('click', async () => {
-    await window.anygoshi.resetConversation();
+    const baseline = await window.anygoshi.resetConversation();
     held = undefined;
     if (!display.showingBeing) display.showBeing();
     display.relax();
     display.forgetAnimations();
-    display.setMood(moodBaseline);
+    display.setBaseline(baseline);
+    display.setMood(baseline);
     notify('Conversa nova.');
   });
   return notify;

@@ -1,7 +1,8 @@
 // Contract between the main process and the renderer. The preload script exposes
 // `AnygoshiBridge` as `window.anygoshi`; the main process handles each channel.
 import type { PortraitFrameId } from './portrait-frames';
-import type { EarlyReply, VoiceTurn } from './voice';
+import type { Mood } from './mood';
+import type { EarlyReply, KnownAnimation, VoiceTurn } from './voice';
 
 export const channels = {
   sceneReady: 'scene:ready',
@@ -18,6 +19,7 @@ export const channels = {
   devJob: 'dev:job',
   announce: 'voice:announce',
   early: 'voice:early',
+  remembered: 'memory:remembered',
 } as const;
 
 export interface AnygoshiBridge {
@@ -47,6 +49,8 @@ export interface AnygoshiBridge {
   fetchImage(url: string, search: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; source: string } | undefined>;
   /** Whether the app was started with DEBUG=1, to show the debug panel. */
   debugMode(): Promise<boolean>;
-  /** Starts a new conversation: Claude forgets everything said so far. */
-  resetConversation(): Promise<void>;
+  /** Starts a new conversation; the one before goes into the long memory. Resolves with the resting mood. */
+  resetConversation(): Promise<Mood>;
+  /** What the body keeps from earlier conversations: its resting mood and the animations it made. */
+  remembered(): Promise<{ baseline: Mood; animations: KnownAnimation[] }>;
 }

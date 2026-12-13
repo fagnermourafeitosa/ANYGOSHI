@@ -9,7 +9,11 @@ export type MoodName = typeof moodNames[number];
 /** Each from -1 to 1. */
 export type Mood = Record<MoodName, number>;
 
-/** Where each feeling settles when nothing happens: a little happy and fond of the owner. */
+/**
+ * Where each feeling settles when nothing happens, at first: a little happy and
+ * fond of the owner. Over many conversations Anygoshi's own resting mood drifts
+ * from here (see memory/consolidate.ts).
+ */
 export const moodBaseline: Mood = { happy: 0.2, excited: 0, close: 0.3, confident: 0.1 };
 
 // How fast a feeling fades: after about 2.5 minutes little is left.
@@ -21,16 +25,16 @@ const maxChange = 0.6;
 
 const clamp = (value: number) => Math.max(-1, Math.min(1, value));
 
-/** The mood `seconds` later, faded toward the baseline. */
-export function fade(mood: Mood, seconds: number): Mood {
+/** The mood `seconds` later, faded toward the resting mood. */
+export function fade(mood: Mood, seconds: number, baseline: Mood = moodBaseline): Mood {
   const keep = Math.exp(-Math.max(0, seconds) / fadeSeconds);
   const faded = { ...mood };
-  for (const name of moodNames) faded[name] = moodBaseline[name] + (mood[name] - moodBaseline[name]) * keep;
+  for (const name of moodNames) faded[name] = baseline[name] + (mood[name] - baseline[name]) * keep;
   return faded;
 }
 
-/** How the mood sits: the feelings that are clearly away from the baseline, in words. */
-export function describeMood(mood: Mood): string {
+/** How the mood sits: the feelings that are clearly away from the resting mood, in words. */
+export function describeMood(mood: Mood, baseline: Mood = moodBaseline): string {
   const words: Record<MoodName, [string, string]> = {
     happy: ['sad', 'happy'],
     excited: ['bored', 'excited'],
@@ -40,7 +44,7 @@ export function describeMood(mood: Mood): string {
   const parts: string[] = [];
   for (const name of moodNames) {
     // Measured from the baseline: a little less happy than usual reads as a little sad.
-    const offset = mood[name] - moodBaseline[name];
+    const offset = mood[name] - baseline[name];
     const away = Math.abs(offset);
     if (away < 0.15) continue;
     const degree = away > 0.65 ? 'very ' : away > 0.35 ? '' : 'a little ';
@@ -56,6 +60,8 @@ export interface MoodChange extends Mood {
 
 /** The mood of one conversation, kept in the main process. */
 export class MoodState {
+  /** Where the feelings settle: Anygoshi's own resting mood. */
+  baseline: Mood = { ...moodBaseline };
   private mood: Mood = { ...moodBaseline };
   private at = Date.now();
   // Recent change in each direction of each feeling, fading over two minutes.
@@ -64,7 +70,7 @@ export class MoodState {
 
   /** The mood now. */
   now(): Mood {
-    return fade(this.mood, (Date.now() - this.at) / 1000);
+    return fade(this.mood, (Date.now() - this.at) / 1000, this.baseline);
   }
 
   /** Adds Claude's change, damped when the same feeling keeps moving the same way. */
@@ -94,13 +100,20 @@ export class MoodState {
   /** The mood in words, with the last reason while the mood is still away from calm. */
   describe(): string {
     const mood = this.now();
-    const description = describeMood(mood);
-    const settled = moodNames.every(name => Math.abs(mood[name] - moodBaseline[name]) < 0.15);
+    const description = describeMood(mood, this.baseline);
+    const settled = moodNames.every(name => Math.abs(mood[name] - this.baseline[name]) < 0.15);
     return settled || !this.reason ? description : `${description} (because: ${this.reason})`;
   }
 
+  /** A new resting mood; the feelings fade toward it from now on. */
+  setBaseline(baseline: Mood): void {
+    this.mood = this.now();
+    this.at = Date.now();
+    this.baseline = { ...baseline };
+  }
+
   reset(): void {
-    this.mood = { ...moodBaseline };
+    this.mood = { ...this.baseline };
     this.at = Date.now();
     this.fatigue.clear();
     this.reason = '';

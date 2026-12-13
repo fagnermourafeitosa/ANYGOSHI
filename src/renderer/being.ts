@@ -16,7 +16,7 @@
 // reply and tints the reflexes and the resting posture without choosing anything.
 import { createNoise3D } from 'simplex-noise';
 import { fade, type Mood, moodBaseline } from '../mood';
-import { type Animation, type Gaze, type Posture, postureRanges } from '../voice';
+import { type Animation, type Gaze, type KnownAnimation, type Posture, postureRanges } from '../voice';
 import { AnimationHost } from './animation-host';
 import type { Point } from './particles/shape';
 import type { Particle } from './particles/swarm';
@@ -119,6 +119,8 @@ export class Being {
   private feeling: Mood = { ...moodBaseline };
   private feltAt = 0;
   private mood: Mood = { ...moodBaseline };
+  // Its own resting mood, where the feelings settle; it drifts over many conversations.
+  private baseline: Mood = { ...moodBaseline };
   private spinAngle = 0;
   private arrival = 0;
   private readonly animations = new AnimationHost();
@@ -286,6 +288,16 @@ export class Being {
     return this.activity;
   }
 
+  /** Its resting mood, where the feelings settle. */
+  setBaseline(baseline: Mood): void {
+    this.baseline = { ...baseline };
+  }
+
+  /** Animations it made in earlier conversations, to reuse by name. */
+  learnAnimations(animations: KnownAnimation[]): void {
+    this.animations.learn(animations);
+  }
+
   /** The mood right after a reply; it fades on its own from here. */
   setMood(mood: Mood): void {
     this.feeling = { ...mood };
@@ -338,7 +350,7 @@ export class Being {
 
   step(dt: number, pointer: Point | undefined, reducedMotion: boolean): void {
     this.time += dt;
-    this.mood = fade(this.feeling, this.time - this.feltAt);
+    this.mood = fade(this.feeling, this.time - this.feltAt, this.baseline);
     this.arrival = Math.min(1, this.arrival + dt / 1.4);
     const free = this.activity === 'idle' && this.speech === undefined && !this.animations.gesturing;
     this.idleShift = this.idle.step(dt, this.time, free, this.mood, reducedMotion);

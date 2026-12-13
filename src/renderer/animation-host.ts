@@ -2,7 +2,7 @@
 // frame and reads back the latest answer, one frame late, so a slow animation
 // never stalls drawing. A worker that stops answering is replaced. What the
 // body shows goes through a blend that smooths every join (animation-blend.ts).
-import type { Animation } from '../voice';
+import type { Animation, KnownAnimation } from '../voice';
 import { Blend } from './animation-blend';
 import { type BodyMotion, type FromWorker, restingMotion, type ToWorker } from './animation-protocol';
 
@@ -31,8 +31,17 @@ export class AnimationHost {
   /** Sparks asked for since the last read: [amount, direction]. */
   readonly sparks: [number, number][] = [];
 
+  // Animations from earlier conversations: taught again after a reset or a new worker.
+  private known: KnownAnimation[] = [];
+
   constructor() {
     this.spawn();
+  }
+
+  /** Teaches the worker animations from earlier conversations, to reuse by name. */
+  learn(animations: KnownAnimation[]): void {
+    this.known = animations;
+    this.post({ type: 'learn', animations });
   }
 
   /** Starts an animation now. Several run at once and add up. */
@@ -56,6 +65,7 @@ export class AnimationHost {
   /** Forgets the animations Claude named, back to the prompt's examples. */
   reset(): void {
     this.post({ type: 'reset' });
+    if (this.known.length) this.post({ type: 'learn', animations: this.known });
     this.settle();
   }
 
@@ -132,6 +142,7 @@ export class AnimationHost {
       if (!message.active && message.started === this.started) this.settle();
     };
     this.worker.onerror = event => console.warn('Falha no worker de animação.', event.message);
+    if (this.known?.length) this.post({ type: 'learn', animations: this.known });
   }
 
   private post(message: ToWorker, transfer: Transferable[] = []): void {

@@ -102,6 +102,13 @@ export interface VoiceReply {
   color: string;
 }
 
+/** An animation Anygoshi wrote in an earlier conversation, to reuse by name. */
+export interface KnownAnimation {
+  name: string;
+  point: string;
+  body: string;
+}
+
 /** The part of a reply written before the moments: enough to start the voice and the picture. */
 export interface EarlyReply {
   speech: string;
@@ -140,6 +147,8 @@ export interface VoiceTurn {
   reply?: VoiceReply;
   /** Anygoshi's mood right after the reply, for the reflexes to show. */
   mood?: Feelings;
+  /** Its resting mood, where the feelings settle; it drifts over many conversations. */
+  baseline?: Feelings;
   /** How long transcribing and replying took, in milliseconds. */
   timing?: { hearMs: number; thinkMs: number };
   notice?: string;
