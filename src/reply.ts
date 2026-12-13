@@ -76,6 +76,7 @@ const replySchema = z.object({
     animations: z.array(animation),
   })).describe('The performance while speaking, in order; the first starts at word 0.'),
   after: posture.describe('The posture held after speaking.'),
+  keep_form: z.boolean().describe('True when the owner asked you to become the emoji or image and stay that way: you end the reply as it and stay until they ask to go back. False otherwise.'),
   emoji: z.string().describe('One emoji for the emoji form, or the fallback for the image form. Empty if none.'),
   image_url: z.string().describe('For the image form: a page or image URL you are sure exists, best a Wikipedia article. Empty when unsure or not needed.'),
   image_search: z.string().describe('For the image form: 2 to 5 English words naming the subject, to search open image collections. Empty otherwise.'),

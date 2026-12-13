@@ -122,7 +122,7 @@ function openDisplay(): void {
         const change = moodNames.filter(name => reply.mood[name]).map(name => `${name} ${signed(reply.mood[name])}`).join(' ');
         console.log(`[turno] ouvi "${transcript}" · transcrição ${seconds(hearMs)} · claude ${seconds(thinkMs)}`);
         console.log(`        humor Δ ${change || 'nenhum'}${reply.mood.why ? ` (${reply.mood.why})` : ''} → agora: ${describeMood(mood)}`);
-        console.log(`        formas ${reply.moments.map(moment => moment.form).join(',')}${reply.color ? ` · cor ${reply.color}` : ''}${reply.image_url || reply.image_search ? ` · imagem "${reply.image_search}" ${reply.image_url}` : ''}`);
+        console.log(`        formas ${reply.moments.map(moment => moment.form).join(',')}${reply.keep_form ? ' (fica)' : ''}${reply.moments.some(moment => moment.animations.some(a => a.hold)) ? ' · forma presa' : ''}${reply.color ? ` · cor ${reply.color}` : ''}${reply.image_url || reply.image_search ? ` · imagem "${reply.image_search}" ${reply.image_url}` : ''}`);
       }
       return { transcript, reply, mood, timing: { hearMs, thinkMs } };
     } catch (error) {

@@ -34,5 +34,5 @@ export type ToWorker =
 
 export type FromWorker =
   /** Three numbers per point: x and y offsets, then a glow multiplier. */
-  | { type: 'frame'; offsets: Float32Array; body: BodyMotion; sparks: [number, number][]; active: number; gestures: number; started: number }
+  | { type: 'frame'; offsets: Float32Array; body: BodyMotion; sparks: [number, number][]; active: number; gestures: number; started: number; join?: 'start' | 'end' }
   | { type: 'error'; name: string; message: string };

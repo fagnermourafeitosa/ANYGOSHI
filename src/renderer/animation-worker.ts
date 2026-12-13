@@ -103,6 +103,8 @@ function seed(): void {
 seed();
 
 let running: Running[] = [];
+// How the set of animations changed since the last frame, for the page to smooth the join.
+let join: 'start' | 'end' | undefined;
 // How many start messages arrived, so the page can tell a stale "nothing running".
 let started = 0;
 
@@ -124,6 +126,7 @@ function start(animation: Animation, time: number): void {
   }
   const angle = (Number(animation.direction) || 0) * Math.PI / 180;
   const hold = animation.hold === true;
+  join ??= 'start';
   if (hold) {
     // A held name is unique, and only the newest two stay held.
     release([name], time);
@@ -155,6 +158,7 @@ function frame(time: number, points: Float32Array): void {
   for (let i = 0; i < count; i++) offsets[i * 3 + 2] = 1;
   const point: Point = { x: 0, y: 0, z: 0, glow: 1 };
 
+  const before = running.length;
   running = running.filter(animation => {
     const elapsed = time - animation.start;
     if (animation.hold ? animation.releasedAt !== undefined && time - animation.releasedAt >= releaseSeconds : elapsed >= animation.duration) return false;
@@ -201,6 +205,8 @@ function frame(time: number, points: Float32Array): void {
     return true;
   });
 
+  if (running.length < before) join = 'end';
+
   // Keep the motion sane whatever the code wrote.
   const sane = (value: number, low: number, high: number, fallback: number) =>
     Number.isFinite(value) ? clamp(value, low, high) : fallback;
@@ -212,16 +218,20 @@ function frame(time: number, points: Float32Array): void {
     ring: sane(motion.ring, 0, 1, 0), ringTilt: sane(motion.ringTilt, -360, 360, 15),
   };
   const gestures = running.filter(animation => !animation.hold).length;
-  send({ type: 'frame', offsets, body, sparks, active: running.length, gestures, started }, [offsets.buffer]);
+  send({ type: 'frame', offsets, body, sparks, active: running.length, gestures, started, join }, [offsets.buffer]);
+  join = undefined;
 }
 
 self.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data;
   if (message.type === 'start') start(message.animation, message.time);
   else if (message.type === 'release') release(message.names, message.time);
-  else if (message.type === 'stop') running = [];
-  else if (message.type === 'reset') {
+  else if (message.type === 'stop') {
     running = [];
+    join = 'end';
+  } else if (message.type === 'reset') {
+    running = [];
+    join = 'end';
     seed();
   } else if (message.type === 'frame') frame(message.time, message.points);
 };

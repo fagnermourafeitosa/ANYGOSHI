@@ -67,12 +67,12 @@ function wordStarts(text: string): { words: string[]; starts: number[] } {
   return { words, starts };
 }
 
-/** The score in order, always starting at the first word. */
-function score(reply: VoiceReply): Moment[] {
+/** The score in order, always starting at the first word, in the form already shown. */
+function score(reply: VoiceReply, shown: string): Moment[] {
   const moments = (Array.isArray(reply.moments) ? reply.moments : [])
     .filter(moment => moment && typeof moment.at_word === 'number' && moment.posture)
     .sort((a, b) => a.at_word - b.at_word);
-  if (moments.length && moments[0].at_word > 0) moments.unshift({ ...moments[0], at_word: 0, animations: [], form: 'body' });
+  if (moments.length && moments[0].at_word > 0) moments.unshift({ ...moments[0], at_word: 0, animations: [], form: shown as Moment['form'], release: [] });
   return moments;
 }
 
@@ -144,6 +144,9 @@ export function bindVoiceControl(display: Display): (message: string) => void {
   // Dev mode: turns go to the dev conversation, which has the local tools.
   let devMode = false;
   let turnRunning = false;
+  // An emoji or picture the owner asked Anygoshi to become stays between turns.
+  let held: { kind: string; key: string; form: Form } | undefined;
+  const formKey = (reply: VoiceReply, kind: string) => kind === 'image' ? `${reply.image_url ?? ''}|${reply.image_search ?? ''}` : reply.emoji ?? '';
 
   /** Shows on the mute button whether Anygoshi is listening. */
   function showMuted(): void {
@@ -155,18 +158,21 @@ export function bindVoiceControl(display: Display): (message: string) => void {
   }
 
   async function speak(reply: VoiceReply): Promise<void> {
-    const moments = score(reply);
+    const moments = score(reply, held?.kind ?? 'body');
     const uses = (form: string) => moments.some(moment => moment.form === form);
-    if (!display.showingBeing) display.showBeing();
+    if (!held && !display.showingBeing) display.showBeing();
+    // The picture already shown is reused, not searched again.
+    const same = (kind: string) => held?.kind === kind && held.key === formKey(reply, kind) ? held.form : undefined;
     const [speech, picture] = await Promise.all([
       window.anygoshi.synthesize(reply),
-      uses('image') ? preparePicture(reply.image_url ?? '', reply.image_search ?? '') : undefined,
+      uses('image') ? same('image') ?? preparePicture(reply.image_url ?? '', reply.image_search ?? '') : undefined,
     ]);
-    const emoji = emojiForm(reply.emoji);
+    const emoji = same('emoji') ?? emojiForm(reply.emoji);
 
     const { starts } = wordStarts(reply.speech);
     let next = 0;
-    let shape = 'body';
+    let shape = held?.kind ?? 'body';
+    let shown = held?.form;
     // When the particles became something else: a form needs time to gather and be recognized.
     let shapedAt = 0;
     function play(moment: Moment): void {
@@ -175,13 +181,22 @@ export function bindVoiceControl(display: Display): (message: string) => void {
         if (moment.form === 'body') {
           display.showBeing();
           shape = 'body';
+          shown = undefined;
         } else {
           // A picture that failed falls back to the emoji, and the other way around.
           const form = moment.form === 'image' ? picture ?? emoji : emoji ?? picture;
           if (form && display.transformInto(form.form, form.label)) {
             shape = moment.form;
+            shown = form;
             shapedAt = performance.now();
           }
+        }
+      } else if (shape !== 'body') {
+        // Another picture in the same form: change into it.
+        const form = moment.form === 'image' ? picture ?? emoji : emoji ?? picture;
+        if (form && form !== shown && display.transformInto(form.form, form.label)) {
+          shown = form;
+          shapedAt = performance.now();
         }
       }
       // Body animations only play while the particles are the body.
@@ -212,7 +227,9 @@ export function bindVoiceControl(display: Display): (message: string) => void {
     } finally {
       device.classList.remove('speaking');
       display.setActivity('idle');
-      if (shape !== 'body') display.showBeing();
+      // A form the owner asked for stays; one shown along the way returns to the body.
+      held = shape !== 'body' && shown && reply.keep_form ? { kind: shape, key: formKey(reply, shape), form: shown } : undefined;
+      if (shape !== 'body' && !held) display.showBeing();
       if (reply.after) display.perform(reply.after);
     }
     text.close(3);
@@ -271,7 +288,7 @@ export function bindVoiceControl(display: Display): (message: string) => void {
 
   const listener = new VoiceListener({
     onSpeechStart() {
-      if (!display.showingBeing) display.showBeing();
+      if (!held && !display.showingBeing) display.showBeing();
       display.setActivity('listening');
       text.say('ouvindo…');
     },
@@ -341,6 +358,8 @@ export function bindVoiceControl(display: Display): (message: string) => void {
 
   reset.addEventListener('click', async () => {
     await window.anygoshi.resetConversation();
+    held = undefined;
+    if (!display.showingBeing) display.showBeing();
     display.relax();
     display.forgetAnimations();
     display.setMood(moodBaseline);

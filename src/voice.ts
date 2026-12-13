@@ -90,6 +90,8 @@ export interface VoiceReply {
   moments: Moment[];
   /** The posture held after speaking, until the next turn. */
   after: Posture;
+  /** Stay as the emoji or image after speaking, until a later reply goes back to the body. */
+  keep_form?: boolean;
   /** The emoji for "emoji" moments, or the fallback when the picture fails. May be empty. */
   emoji: string;
   /** A page or image URL showing the subject, for "image" moments. May be empty. */
