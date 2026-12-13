@@ -6,8 +6,10 @@ const bridge: AnygoshiBridge = {
   segmentForeground: pixels => ipcRenderer.invoke(channels.segment, pixels),
   loadPortraitFrame: id => ipcRenderer.invoke(channels.portraitFrame, id),
   requestMicrophone: () => ipcRenderer.invoke(channels.microphone),
-  transcribe: (wav, elapsed) => ipcRenderer.invoke(channels.transcribe, wav, elapsed),
-  speak: reply => ipcRenderer.invoke(channels.speak, reply.fala, reply.ritmo),
+  converse: wav => ipcRenderer.invoke(channels.turn, wav),
+  fetchImage: url => ipcRenderer.invoke(channels.image, url),
+  resetConversation: () => ipcRenderer.invoke(channels.reset),
+  synthesize: reply => ipcRenderer.invoke(channels.synthesize, reply.fala, reply.ritmo),
 };
 
 contextBridge.exposeInMainWorld('anygoshi', bridge);

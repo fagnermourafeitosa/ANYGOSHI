@@ -8,15 +8,22 @@
     <script defer src="index.js"></script>
   </head>
   <body>
-    <div class="launcher">
-      <main class="oled" aria-label="Tela OLED">
-        <canvas role="img"></canvas>
-        <div class="window-drag-area" aria-hidden="true"></div>
-        <button id="voice-button" class="voice-button" type="button" aria-label="Começar a ouvir" title="Começar a ouvir">
-          <span class="microphone" aria-hidden="true"></span>
-        </button>
-        <p id="voice-status" class="voice-status" role="status" hidden></p>
-      </main>
+    <div class="device">
+      <div class="launcher">
+        <main class="oled" aria-label="Tela OLED">
+          <canvas role="img"></canvas>
+          <div class="window-drag-area" aria-hidden="true"></div>
+          <button id="voice-button" class="voice-button" type="button" aria-label="Falar" title="Falar">
+            <span class="microphone" aria-hidden="true"></span>
+          </button>
+          <button id="reset-button" class="reset-button" type="button" aria-label="Nova conversa" title="Nova conversa">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8a4.5 4.5 0 1 0 1.4-3.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M4.5 1.8v3h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </main>
+      </div>
+      <div class="drawer">
+        <p class="ticker" role="status"><span id="voice-status"></span></p>
+      </div>
     </div>
   </body>
 </html>

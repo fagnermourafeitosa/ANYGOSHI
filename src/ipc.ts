@@ -8,8 +8,10 @@ export const channels = {
   segment: 'segment:foreground',
   portraitFrame: 'portrait:frame',
   microphone: 'voice:microphone',
-  transcribe: 'voice:turn',
-  speak: 'voice:speak',
+  turn: 'voice:turn',
+  synthesize: 'voice:synthesize',
+  reset: 'voice:reset',
+  image: 'image:fetch',
 } as const;
 
 export interface AnygoshiBridge {
@@ -20,6 +22,12 @@ export interface AnygoshiBridge {
   /** Reads a portrait PNG from `<userData>/portraits`, or undefined when it does not exist. */
   loadPortraitFrame(id: PortraitFrameId): Promise<Uint8Array<ArrayBuffer> | undefined>;
   requestMicrophone(): Promise<boolean>;
-  transcribe(wav: ArrayBuffer, elapsed: number): Promise<VoiceTurn>;
-  speak(reply: VoiceReply): Promise<void>;
+  /** Transcribes a 16 kHz mono WAV and asks Claude for a reply. */
+  converse(wav: ArrayBuffer): Promise<VoiceTurn>;
+  /** Renders the reply's speech as WAV bytes. */
+  synthesize(reply: VoiceReply): Promise<Uint8Array<ArrayBuffer>>;
+  /** Downloads an image (direct URL or Wikipedia article), or undefined if not usable. */
+  fetchImage(url: string): Promise<Uint8Array<ArrayBuffer> | undefined>;
+  /** Starts a new conversation: Claude forgets everything said so far. */
+  resetConversation(): Promise<void>;
 }

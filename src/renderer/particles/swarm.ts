@@ -40,7 +40,6 @@ export class Swarm {
   private shape?: Shape;
   private tone?: Float32Array;
   private edges?: EdgeVisibility;
-  private toneTransition?: { from: Float32Array; progress: number; duration: number };
   private time = 0;
   spacing = 3;
 
@@ -57,35 +56,39 @@ export class Swarm {
     this.shape = next;
     this.tone = next.tone;
     this.edges = edges;
-    this.toneTransition = undefined;
     const joining = this.particles.filter(p => p.cycle >= driftDuration);
     const targets = matchTargets(joining, next.sample(joining.length));
     joining.forEach((particle, i) => particle.steerTo(targets[i]));
     return true;
   }
 
-  prepareTone(frame: Foreground, contrast: number): Float32Array | undefined {
-    const neutral = this.shape?.tone;
-    if (!this.shape || !neutral) return undefined;
+  /**
+   * Light for another frame of the current photo, keeping the current silhouette.
+   * `contrast` exaggerates how it differs from `base` (the photo's own tone by default).
+   */
+  prepareTone(frame: Foreground, contrast = 1, base = this.shape?.tone): Float32Array | undefined {
+    if (!this.shape || !base) return undefined;
     const { image } = compose(this.width, this.height, frame);
     const tone = photoTone(image, this.shape.pixels);
     if (tone && contrast !== 1) {
       for (const index of this.shape.pixels) {
-        tone[index] = clamp(neutral[index] + (tone[index] - neutral[index]) * contrast);
+        tone[index] = clamp(base[index] + (tone[index] - base[index]) * contrast);
       }
     }
     return tone;
   }
 
-  setTone(tone?: Float32Array, duration = 0.18): void {
-    const next = tone ?? this.shape?.tone;
-    if (this.tone === next) return;
-    const transition = this.toneTransition;
-    const from = transition && this.tone
-      ? this.tone.map((shade, i) => transition.from[i] + (shade - transition.from[i]) * transition.progress)
-      : this.tone;
-    this.toneTransition = from && next ? { from, progress: 0, duration } : undefined;
-    this.tone = next;
+  /** The current photo's own light, before any expression. */
+  get photoTone(): Float32Array | undefined {
+    return this.shape?.tone;
+  }
+
+  /**
+   * Replaces the light the particles follow (they ease toward it on their own).
+   * The array is read every step, so the caller may keep writing into it.
+   */
+  setTone(tone?: Float32Array): void {
+    this.tone = tone ?? this.shape?.tone;
   }
 
   step(dt: number, pointer?: Influence): void {
@@ -96,11 +99,6 @@ export class Swarm {
     this.spacing += (Math.min(5, spacing) - this.spacing) * (1 - Math.exp(-4 * dt));
     const photographic = !!this.tone;
     const edges = this.edges;
-    const transition = this.toneTransition;
-    if (transition) {
-      transition.progress = clamp(transition.progress + dt / transition.duration);
-      if (transition.progress === 1) this.toneTransition = undefined;
-    }
     this.grid.apply(this.particles, Math.min(6, this.spacing * (photographic ? 1.43 : 1.15)));
     const response = 1 - Math.exp(-14 * dt);
     const lightResponse = photographic ? 1 - Math.exp(-40 * dt) : response;
@@ -161,11 +159,7 @@ export class Swarm {
       const displayY = Math.floor(p.y);
       const displayIndex = displayY * this.width + displayX;
       const coverage = clamp(1 + shape.distance[displayIndex] / 22);
-      let shade = this.tone?.[displayIndex];
-      if (transition && shade !== undefined) {
-        const from = transition.from[displayIndex];
-        shade = from + (shade - from) * transition.progress;
-      }
+      const shade = this.tone?.[displayIndex];
       const brightness = shade === undefined
         ? 0.4 + 0.6 * coverage
         : 0.18 + 0.82 * coverage * shade ** 0.9;

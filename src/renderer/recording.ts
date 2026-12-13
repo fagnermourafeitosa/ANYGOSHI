@@ -3,14 +3,9 @@ import { maxRecordingSeconds, sampleRate } from '../voice';
 export class SpeechPause {
   private elapsed = 0;
   private voiceRun = 0;
-  private firstVoice = 0;
   private lastVoice = 0;
   private noise = 0.003;
   heardVoice = false;
-
-  get speakingDuration(): number {
-    return this.lastVoice - this.firstVoice;
-  }
 
   add(samples: Float32Array): boolean {
     const dt = samples.length / sampleRate;
@@ -20,10 +15,7 @@ export class SpeechPause {
     const level = Math.sqrt(energy / samples.length);
     if (level > Math.max(0.01, this.noise * 3)) {
       this.voiceRun += dt;
-      if (!this.heardVoice && this.voiceRun >= 0.12) {
-        this.heardVoice = true;
-        this.firstVoice = this.elapsed - this.voiceRun;
-      }
+      if (this.voiceRun >= 0.12) this.heardVoice = true;
       if (this.heardVoice) this.lastVoice = this.elapsed;
     } else {
       this.voiceRun = 0;
@@ -61,7 +53,8 @@ function toWav(chunks: Float32Array[]): ArrayBuffer {
   return data;
 }
 
-export async function listenUntilPause(onListening: () => void): Promise<{ wav: ArrayBuffer; elapsed: number } | undefined> {
+/** Records until the speaker pauses. Resolves with a 16 kHz mono WAV, or undefined if nobody spoke. */
+export async function listenUntilPause(onListening: () => void): Promise<ArrayBuffer | undefined> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
   });
@@ -96,7 +89,7 @@ export async function listenUntilPause(onListening: () => void): Promise<{ wav: 
       };
     });
     if (!pause.heardVoice) return undefined;
-    return { wav: toWav(chunks), elapsed: pause.speakingDuration };
+    return toWav(chunks);
   } finally {
     for (const track of stream.getTracks()) track.stop();
     await context?.close();

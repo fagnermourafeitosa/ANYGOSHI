@@ -24,13 +24,34 @@ export async function prepareForeground(image: ImageBitmap): Promise<Foreground 
     ctx.putImageData(pixels, 0, 0);
   }
 
+  return bounded(canvas, image.width / image.height);
+}
+
+/**
+ * Draws one emoji as a cut-out, so the swarm forms its silhouette and its
+ * colors become light. Undefined when nothing visible was drawn.
+ */
+export function emojiForeground(emoji: string): Foreground | undefined {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = inputSize;
+  const ctx = canvas.getContext('2d')!;
+  ctx.font = `${inputSize * 0.8}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(emoji, inputSize / 2, inputSize * 0.54);
+  return bounded(canvas, 1);
+}
+
+/** Finds the opaque area of a square mask drawn from an image of the given aspect. */
+function bounded(canvas: HTMLCanvasElement, imageAspect: number): Foreground | undefined {
+  const { data } = canvas.getContext('2d')!.getImageData(0, 0, inputSize, inputSize);
   let left = inputSize;
   let top = inputSize;
   let right = -1;
   let bottom = -1;
   for (let y = 0; y < inputSize; y++) {
     for (let x = 0; x < inputSize; x++) {
-      if (pixels.data[(y * inputSize + x) * 4 + 3] < 128) continue;
+      if (data[(y * inputSize + x) * 4 + 3] < 128) continue;
       left = Math.min(left, x);
       top = Math.min(top, y);
       right = Math.max(right, x);
@@ -44,6 +65,6 @@ export async function prepareForeground(image: ImageBitmap): Promise<Foreground 
   return {
     mask: canvas,
     bounds: { x: left, y: top, width, height },
-    aspectRatio: (width * image.width) / (height * image.height),
+    aspectRatio: width / height * imageAspect,
   };
 }

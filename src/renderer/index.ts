@@ -28,7 +28,9 @@ async function start(): Promise<void> {
   const pointer = trackPointer(canvas, display);
   bindShortcuts(display);
   bindVoiceControl(display);
+  // The clock shows while the portrait loads, and stays if there is no portrait on disk.
   display.showClock();
+  void display.showPortrait();
   setInterval(() => display.tick(), 250);
   document.addEventListener('visibilitychange', () => display.tick());
 

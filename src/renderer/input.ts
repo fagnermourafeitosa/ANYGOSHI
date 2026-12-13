@@ -33,7 +33,7 @@ export function trackPointer(canvas: HTMLCanvasElement, display: Display): () =>
  * ⌘V / Ctrl+V   show the pasted image or text
  * ⇧⌘P / ⇧Ctrl+P  show the portrait
  * Space          next portrait expression
- * Esc            back to the clock
+ * Esc            toggle between the clock and the portrait
  */
 export function bindShortcuts(display: Display): void {
   document.addEventListener('paste', event => {
@@ -55,7 +55,8 @@ export function bindShortcuts(display: Display): void {
       event.preventDefault();
       if (!event.repeat) display.nextExpression();
     } else if (event.key === 'Escape') {
-      display.showClock();
+      if (display.showingClock) void display.showPortrait();
+      else display.showClock();
     }
   });
 }

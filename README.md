@@ -6,7 +6,13 @@ Hoje o projeto é a **camada visual**. A ideia é que o display reaja a eventos 
 
 ## Rodando
 
-Requisitos: Node 22+ e macOS. O app roda em outras plataformas, mas a voz é só macOS 26+ (Apple Silicon, com Apple Intelligence ligada para as respostas).
+Requisitos: Node 22+ e macOS. O app roda em outras plataformas, mas a voz é só macOS 26+. As respostas vêm do Claude. Guarde a chave da API no Keychain uma vez; o comando pede a chave sem ela ficar no histórico do shell:
+
+```bash
+security add-generic-password -U -s anygoshi -a anthropic -w
+```
+
+Na primeira resposta, o macOS pergunta se o app pode ler o item; escolha "Permitir sempre". `ANTHROPIC_API_KEY` no ambiente, se definida, tem prioridade.
 
 ```bash
 npm install
@@ -16,7 +22,7 @@ npm install
 npm start
 ```
 
-`npm start` faz o typecheck, gera o build em `dist/` e abre o Electron. Só checar tipos: `npm run typecheck`.
+Ou `./start.sh`, que também instala as dependências se faltarem. `npm start` faz o typecheck, gera o build em `dist/` e abre o Electron. Só checar tipos: `npm run typecheck`.
 
 ## Controles
 
@@ -24,17 +30,18 @@ npm start
 | --- | --- |
 | Colar texto (⌘V) | as partículas formam o texto |
 | Colar imagem (⌘V) | recorta o assunto da foto e forma a silhueta com os tons da imagem |
-| ⇧⌘P | mostra o retrato e cicla pelas expressões |
-| Espaço | próxima expressão do retrato |
-| Esc | volta ao relógio |
+| ⇧⌘P | mostra o retrato |
+| Espaço | próxima expressão do retrato (para conferir os frames) |
+| Esc | alterna entre o relógio e o retrato |
 | Passar o mouse sobre uma foto | a figura "olha" para o cursor e respira |
 | Clicar e arrastar | empurra as partículas |
-| Botão do microfone | grava até uma pausa, transcreve, responde em voz (experimental) |
+| Botão do microfone | grava até uma pausa e o Anygoshi responde em voz, com expressão e boca. Os botões somem enquanto ele fala e o texto sai numa gaveta embaixo do aparelho, palavra por palavra |
+| Botão ↺ | conversa nova: o Claude esquece tudo o que foi dito |
 | Arrastar a borda superior | move a janela |
 
 ### Retrato
 
-O retrato não vem no repositório. Coloque os PNGs em `~/Library/Application Support/Anygoshi/portraits/`:
+O app abre no retrato quando ele existe; sem retrato, fica no relógio. O retrato não vem no repositório. Coloque os PNGs em `~/Library/Application Support/Anygoshi/portraits/`:
 
 ```
 portraits/
@@ -44,7 +51,16 @@ portraits/
     olhos-fechados.png  desconfianca.png  concentracao.png
 ```
 
-Todas as imagens devem ter o mesmo enquadramento do neutro. Cada expressão só é aplicada dentro da sua região (boca, olhos ou rosto), com a borda esfumada, então pequenas diferenças fora dela não aparecem. As expressões que faltarem são ignoradas.
+Todas as imagens devem ter o mesmo enquadramento do neutro. Cada frame só é aplicado dentro da sua região, com a borda esfumada, então pequenas diferenças fora dela não aparecem. Frames que faltarem são ignorados.
+
+Os frames têm dois papéis:
+- **Humores** (`alegria`, `curiosidade`, `surpresa`, `desconfianca`, `concentracao`, além do neutro) usam a região do rosto. O rosto fica no humor escolhido pela resposta.
+- **Camadas** (`boca-o`, `boca-a`, `olhos-fechados`) são aplicadas por cima do humor atual. Por isso o app prepara, ao carregar, cada humor combinado com cada camada, e guarda tudo em cache.
+
+O rosto é contínuo, não troca de frame. A cada frame a luz é o humor atual somado à diferença que cada camada faz, com pesos:
+- **Boca:** segue um envelope do volume da fala (abre rápido, fecha um pouco mais devagar) e passa por "o" antes de chegar em "a".
+- **Olhos:** fecham e abrem numa curva a cada poucos segundos, às vezes duas vezes seguidas.
+- **Humor:** o novo esmaece sobre o anterior.
 
 ## Como funciona
 
@@ -73,9 +89,29 @@ main (src/main.ts)
 
 O renderer não tem acesso a Node. Tudo que ele pede ao sistema passa pela bridge tipada em [`src/ipc.ts`](src/ipc.ts), e o processo principal valida cada argumento.
 
-### Voz (experimental)
+### Voz
 
-`src/native/voice.swift` é compilado no build para `dist/anygoshi-voice`. Ele transcreve o WAV com `SpeechAnalyzer` (pt-BR) e gera uma resposta estruturada com o modelo local da Apple (Foundation Models): a fala, a forma (`atual`, `retrato`, `lua`), o humor e o ritmo. O renderer aplica a forma e o humor ao display e o main fala a resposta com `say`.
+Um turno de conversa:
+
+1. O renderer grava o microfone até uma pausa (`recording.ts`) e manda um WAV de 16 kHz.
+2. O main transcreve com `dist/anygoshi-voice`, compilado de `src/native/voice.swift` (`SpeechAnalyzer`, pt-BR, no próprio Mac).
+3. O main pede a resposta ao Claude (`src/reply.ts`) com saída estruturada: `fala`, `expressao`, `ritmo`, `mostrar` (rosto, emoji ou imagem), `emoji` e `imagem_url`.
+4. O main gera o áudio da fala com `say` (voz Luciana, velocidade pelo `ritmo`) e devolve o WAV.
+5. O renderer põe o rosto na expressão, toca o áudio e mede o volume a cada frame (`speech.ts`), que abre e fecha a boca. O texto aparece na gaveta no ritmo do áudio.
+
+**Transformação.** Durante a fala, as partículas podem deixar o rosto e formar outra coisa, e voltam ao rosto quando o áudio termina:
+- **Emoji:** para ideias genéricas (um gato, chuva, uma lua). É desenhado com a fonte de emoji do Mac, e as cores viram luz.
+- **Imagem:** para coisas específicas do mundo real (a Torre Eiffel, um Fusca, uma pessoa pública). O Claude dá a URL do artigo da Wikipédia, que ele acerta bem mais que URLs de imagem inventadas. O main baixa a foto principal do artigo em memória ([`src/image-fetch.ts`](src/image-fetch.ts): só HTTPS para hosts públicos, só tipos de imagem, até 10 MB, 8 s de limite). O renderer recorta o assunto com o U²-Net, o mesmo das fotos coladas. Se a imagem falhar, entra o emoji de reserva da resposta; sem ele, o rosto.
+
+O prompt explica ao Claude que é um gesto, como funciona o recorte (assunto único e destacado funciona, paisagem e multidão não) e que na maioria das respostas ele deve ficar no rosto, onde aparecem a expressão e a boca. Num teste com 12 pedidos, 10 das 11 imagens pedidas baixaram.
+
+A conversa tem memória até o botão ↺. O contexto segue algumas regras para ficar coerente e barato:
+- **Prompt de sistema fixo:** fica em cache entre chamadas.
+- **Histórico só cresce:** cada resposta volta ao Claude exatamente como veio, sem ser resumida nem cortada.
+- **Dados de cada turno na mensagem do usuário:** a data e a hora entram ali, depois do prefixo em cache.
+- **Turno que falha não entra na memória.**
+
+O modelo é `claude-opus-5-5` com esforço baixo, para responder rápido. A chave fica só no processo principal.
 
 ## Reagindo a eventos
 

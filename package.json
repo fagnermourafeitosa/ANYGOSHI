@@ -16,9 +16,11 @@
     "typescript": "6.0.3"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@fontsource-variable/nunito": "5.3.1",
     "bitmap-sdf": "1.0.4",
     "onnxruntime-node": "1.31.1",
-    "simplex-noise": "4.0.3"
+    "simplex-noise": "4.0.3",
+    "zod": "^4.6.7"
   }
 }
