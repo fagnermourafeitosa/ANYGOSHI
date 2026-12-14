@@ -146,6 +146,17 @@ export function parseColor(value: unknown): string | undefined {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value.trim()) ? value.trim().toLowerCase() : undefined;
 }
 
+/** A picture already turned into a cut-out, kept to form again at once (see the gallery addon). */
+export interface SavedForm {
+  /** What it is, as the owner named it. */
+  label: string;
+  /** The cut-out: a square PNG whose transparency is the silhouette. */
+  png: Uint8Array;
+  /** Where the silhouette is in it, and its proportions on screen. */
+  bounds: { x: number; y: number; width: number; height: number };
+  aspectRatio: number;
+}
+
 export interface VoiceTurn {
   transcript: string;
   reply?: VoiceReply;
@@ -157,6 +168,8 @@ export interface VoiceTurn {
   said?: string;
   /** The owner asked Anygoshi to look: take a photo and send it with `look`. */
   look?: true;
+  /** A saved picture to turn into, answered locally. */
+  form?: SavedForm;
   /** How long transcribing and replying took, in milliseconds. */
   timing?: { hearMs: number; thinkMs: number };
   notice?: string;

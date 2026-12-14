@@ -3,6 +3,7 @@
 // position of the largest face is used. A frame leaves this module only as a
 // photo the owner asked for, or when they turn Anygoshi's hearing back on.
 import type { SeenFace } from './being';
+import { framePortrait } from './photo-framing';
 
 declare class FaceDetector {
   constructor(options?: { fastMode?: boolean; maxDetectedFaces?: number });
@@ -77,10 +78,17 @@ export async function watchFace(onFace: (face: SeenFace | undefined) => void): P
 // A photo is sharper than the face tracking needs, and still small to send.
 const photoWidth = 1024;
 
-/** Takes one photo from the camera, as a JPEG. */
-export async function takePhoto(): Promise<Uint8Array> {
+/** One photo from the camera: whole, for Claude, and framed on the face, to form. */
+export interface Photo {
+  jpeg: Uint8Array;
+  portrait?: Blob;
+}
+
+/** Takes one photo from the camera. */
+export async function takePhoto(): Promise<Photo> {
   if (!await window.anygoshi.requestCamera()) throw new CameraDenied('Câmera bloqueada pelo macOS.');
   const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+  const canvas = document.createElement('canvas');
   try {
     const video = document.createElement('video');
     video.muted = true;
@@ -92,15 +100,18 @@ export async function takePhoto(): Promise<Uint8Array> {
     ]);
     // The first frames come out dark while the camera adjusts its exposure.
     await new Promise(resolve => setTimeout(resolve, 600));
-    const scale = Math.min(1, photoWidth / video.videoWidth);
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-    if (!blob) throw new Error('Foto vazia.');
-    return new Uint8Array(await blob.arrayBuffer());
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d')!.drawImage(video, 0, 0);
   } finally {
     for (const track of stream.getTracks()) track.stop();
   }
+  const scale = Math.min(1, photoWidth / canvas.width);
+  const small = document.createElement('canvas');
+  small.width = Math.round(canvas.width * scale);
+  small.height = Math.round(canvas.height * scale);
+  small.getContext('2d')!.drawImage(canvas, 0, 0, small.width, small.height);
+  const blob = await new Promise<Blob | null>(resolve => small.toBlob(resolve, 'image/jpeg', 0.85));
+  if (!blob) throw new Error('Foto vazia.');
+  return { jpeg: new Uint8Array(await blob.arrayBuffer()), portrait: await framePortrait(canvas).catch(() => undefined) };
 }

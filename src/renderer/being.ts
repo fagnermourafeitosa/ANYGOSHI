@@ -33,7 +33,8 @@ const smoothstep = (low: number, high: number, value: number) => {
   return t * t * (3 - 2 * t);
 };
 
-export type Activity = 'idle' | 'listening' | 'thinking' | 'speaking';
+/** `thinking`: working it out on its own (transcribing, an addon); `asking`: Claude is answering. */
+export type Activity = 'idle' | 'listening' | 'thinking' | 'asking' | 'speaking';
 
 /** Where the person's face is in the camera image, normalized to 0–1. */
 export interface SeenFace {
@@ -59,6 +60,8 @@ const activityShifts: Record<Activity, Partial<Posture>> = {
   // Listening, it holds still: the ripple of the person's voice is the only stir.
   listening: { size: 0.03, energy: -0.08, pulses: 2, eyeOpen: 0.12 },
   thinking: { energy: 0.2, spin: 0.7, pulses: 16, glow: -0.05, eyeOpen: -0.15 },
+  // Asking Claude: the whole web lit with signals, turning, brighter, the eyes sweeping.
+  asking: { energy: 0.35, spin: 1.3, pulses: 25, glow: 0.15, eyeOpen: -0.1, size: 0.03 },
   speaking: { energy: 0.1 },
 };
 
@@ -538,11 +541,16 @@ export class Being {
       this.contactUntil = this.time + 0.7 + Math.random() * 0.5;
       this.untilContact = 3 + Math.random() * 3;
     }
-    const contact = this.activity !== 'thinking' && this.time < this.contactUntil;
+    const pondering = this.activity === 'thinking' || this.activity === 'asking';
+    const contact = !pondering && this.time < this.contactUntil;
 
     if (contact) {
       this.lookX = recentFace ? clamp((0.5 - recentFace.x) * 2.6, -1, 1) : 0;
       this.lookY = recentFace ? clamp((recentFace.y - 0.42) * 2.2, -1, 1) : 0;
+    } else if (this.activity === 'asking') {
+      // Somewhere else, reading: the eyes sweep slowly from side to side, up high.
+      this.lookX = Math.sin(this.time * 1.7) * 0.6;
+      this.lookY = -0.5 + Math.sin(this.time * 0.9) * 0.08;
     } else if (this.activity === 'thinking') {
       // Looking up and aside, as if recalling something.
       if (this.untilGlance <= 0) {
@@ -586,7 +594,7 @@ export class Being {
       this.untilGlance = (1.2 + Math.random() * 2.8) * (1 + 0.4 * excited);
     }
     // Hurt, sad or embarrassed, it cannot quite hold the person's eyes.
-    if (!contact && this.activity !== 'thinking' && !this.directedGaze) {
+    if (!contact && !pondering && !this.directedGaze) {
       this.lookY = clamp(this.lookY + downcast, -1, 1);
     }
 

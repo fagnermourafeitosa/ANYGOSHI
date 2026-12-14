@@ -9,18 +9,22 @@ import { OwnerWatch } from './owner-watch';
 const speakAfterMs = 700;
 
 /**
- * `speakFirst` starts a turn in which Anygoshi greets the owner; it returns
+ * `speakFirst` starts a turn in which Anygoshi greets the owner (`look`: with
+ * a camera photo, the first time it sees them after opening); it returns
  * false when the moment is not free (the owner is talking, a turn is running,
  * the microphone is muted). Returns the function to feed camera sightings to.
  */
-export function bindCompany(display: Display, speakFirst: () => boolean): (face: boolean) => void {
+export function bindCompany(display: Display, speakFirst: (look: boolean) => boolean): (face: boolean) => void {
   window.anygoshi.onLonging(level => display.setLonging(level));
+  // The first time it sees the owner after opening, it greets them looking at a photo.
+  let greeted = false;
 
   async function here(arrived: boolean): Promise<void> {
     const reunion = await window.anygoshi.ownerHere();
-    if (!reunion || !arrived) return;
-    display.meetOwner(reunion.longing);
-    setTimeout(() => speakFirst(), speakAfterMs);
+    if (!arrived || (greeted && !reunion)) return;
+    if (reunion) display.meetOwner(reunion.longing);
+    const look = !greeted;
+    setTimeout(() => { if (speakFirst(look)) greeted = true; }, speakAfterMs);
   }
 
   const watch = new OwnerWatch({

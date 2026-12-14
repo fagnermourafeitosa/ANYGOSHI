@@ -25,6 +25,7 @@ export const channels = {
   devJob: 'dev:job',
   announce: 'voice:announce',
   early: 'voice:early',
+  asking: 'voice:asking',
   remembered: 'memory:remembered',
   greet: 'company:greet',
   look: 'company:look',
@@ -32,6 +33,7 @@ export const channels = {
   longing: 'company:longing',
   addonSay: 'addons:say',
   addonView: 'addons:view',
+  addonInput: 'addons:input',
 } as const;
 
 export interface AnygoshiBridge {
@@ -53,6 +55,8 @@ export interface AnygoshiBridge {
   announce(note: string): Promise<VoiceTurn>;
   /** Called on each tool dev mode uses while it prepares a reply. */
   onDevProgress(listener: (tool: string, detail: string) => void): void;
+  /** Called when a turn goes to Claude, as opposed to one answered locally. */
+  onAsking(listener: () => void): void;
   /** Called while a reply is still being written, once its speech and picture are known. */
   onEarly(listener: (early: EarlyReply) => void): void;
   /** Renders a piece of speech as WAV bytes; one already started for this turn is reused. */
@@ -63,14 +67,13 @@ export interface AnygoshiBridge {
   debugMode(): Promise<boolean>;
   /** Starts a new conversation; the one before goes into the long memory. Resolves with the resting mood. */
   resetConversation(): Promise<Mood>;
-  /** Anygoshi speaks first, greeting the owner who came back into view. */
-  greet(before?: string): Promise<VoiceTurn>;
   /**
-   * Anygoshi looks at a camera photo (JPEG) and says what it sees: with the
-   * owner's `words` when they asked for it, or on its own when they turned
-   * its hearing back on.
+   * Anygoshi speaks first, greeting the owner who came into view; with a camera
+   * `photo` (JPEG) the first time it sees them after opening.
    */
-  look(photo: Uint8Array, words?: string): Promise<VoiceTurn>;
+  greet(before?: string, photo?: Uint8Array): Promise<VoiceTurn>;
+  /** The owner asked for a photo: Anygoshi sees the camera photo (JPEG) with their `words`. */
+  look(photo: Uint8Array, words: string): Promise<VoiceTurn>;
   /** The camera sees the owner. Resolves with how much it missed them when this is a reunion. */
   ownerHere(): Promise<{ longing: number } | undefined>;
   /** How much it misses the owner, 0 to 1, sent now and then. */
@@ -80,6 +83,8 @@ export interface AnygoshiBridge {
   /** What the addons show, now and whenever it changes. */
   addonView(): Promise<AddonView>;
   onAddonView(listener: (view: AddonView) => void): void;
+  /** Hands an addon something from the screen (a picture pasted in). */
+  addonInput(name: string, input: unknown): Promise<void>;
   /** What the body keeps from earlier conversations: its resting mood and the animations it made. */
   remembered(): Promise<{ baseline: Mood; animations: KnownAnimation[] }>;
 }

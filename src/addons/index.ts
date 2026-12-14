@@ -4,13 +4,14 @@
 import { z } from 'zod';
 import type { Addon, AddonHost, AddonModule, Heard } from './addon';
 import { agenda } from './agenda';
+import { gallery } from './gallery';
 import { photo } from './photo';
 import { pomodoro } from './pomodoro';
 import { timer } from './timer';
 import { words } from './words';
 
 /** Every addon, in the order they hear the owner. */
-export const addonModules: readonly AddonModule[] = [pomodoro, timer, agenda, photo];
+export const addonModules: readonly AddonModule[] = [pomodoro, gallery, timer, agenda, photo];
 
 /** The addons' fields of Claude's reply, as one object. */
 export const addonReplyField = z.object(Object.fromEntries(
@@ -29,6 +30,8 @@ export interface AddonIO {
   show(view: { holding: boolean; addons: Record<string, unknown> }): void;
   load(key: string): unknown;
   save(key: string, value: unknown): void;
+  /** The folder where an addon keeps its files. */
+  folder(name: string): string;
 }
 
 export function createAddons(io: AddonIO) {
@@ -44,6 +47,7 @@ export function createAddons(io: AddonIO) {
       changed: () => io.show(view()),
       load: <T>(key: string) => io.load(`addon:${module.name}:${key}`) as T | undefined,
       save: (key, value) => io.save(`addon:${module.name}:${key}`, value),
+      folder: io.folder(module.name),
     };
     addons.set(module.name, module.create(host));
   }
@@ -75,6 +79,11 @@ export function createAddons(io: AddonIO) {
     },
 
     view,
+
+    /** Hands an addon something from the screen. */
+    receive(name: string, input: unknown): void {
+      addons.get(name)?.receive?.(input);
+    },
   };
 }
 

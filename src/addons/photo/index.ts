@@ -4,12 +4,14 @@
 import type { AddonModule } from '../addon';
 
 const asks = /\b(?:fotos?|fotografa\w*|fotografia|selfie|retrato)\b/;
+const shows = /\b(?:mostr\w*|exib\w*)\b/;
 
 export const photo: AddonModule = {
   name: 'photo',
   create() {
     return {
-      hear: words => asks.test(words.plain) ? { say: '', look: true } : undefined,
+      // Asking to be shown a photo is the gallery's, not a new photo.
+      hear: words => asks.test(words.plain) && !shows.test(words.plain) ? { say: '', look: true } : undefined,
     };
   },
 };

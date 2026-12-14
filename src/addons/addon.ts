@@ -9,6 +9,7 @@
 // - show its state on screen (see renderer/addons/).
 // To add one, write a folder here and list it in index.ts; nothing else changes.
 import type { z } from 'zod';
+import type { SavedForm } from '../voice';
 
 /** What an addon answers to words it understood. */
 export interface Heard {
@@ -16,6 +17,8 @@ export interface Heard {
   say: string;
   /** The owner wants Anygoshi to look: a camera photo goes to Claude with their words. */
   look?: true;
+  /** A saved picture to turn into. */
+  form?: SavedForm;
 }
 
 /** What the app gives an addon. */
@@ -27,6 +30,8 @@ export interface AddonHost {
   /** A small value kept across runs, in the long memory. */
   load<T>(key: string): T | undefined;
   save(key: string, value: unknown): void;
+  /** A folder of its own for files, created on first use. */
+  readonly folder: string;
 }
 
 /** An addon as listed in index.ts: what Claude must know about it, and how to start it. */
@@ -47,6 +52,8 @@ export interface Addon {
   onReply?(value: unknown): Promise<string | undefined>;
   /** Its state for the screen, or undefined when there is nothing to show. */
   state?(): unknown;
+  /** Something the screen hands it (a picture pasted in). */
+  receive?(input: unknown): void;
 }
 
 /** The owner's words, as heard and in a form easy to match. */

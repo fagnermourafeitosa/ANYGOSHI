@@ -232,9 +232,17 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
         const parsed = response.parsed_output;
         if (!parsed) throw new Error('Resposta do Claude fora do formato.');
         // Only a completed exchange enters the memory, so a failed turn leaves no gap.
-        // A photo stays as it was sent: the history cannot be rewritten once
-        // Claude has thought over it, and from the cache it costs little.
-        history.push(...exchange);
+        // A photo is seen once and not kept: later turns would keep coming back
+        // to it. What stays is that there was one, and what Anygoshi said; its
+        // thinking goes too, since it was bound to the turn with the photo.
+        if (photo) {
+          history.push({ role: 'user', content: `${words}\n[the photo was seen then and is no longer shown]` },
+            ...exchange.slice(1).map((message): Anthropic.Beta.BetaMessageParam => message.role === 'assistant' && Array.isArray(message.content)
+              ? { role: 'assistant', content: message.content.filter(block => block.type !== 'thinking' && block.type !== 'redacted_thinking') }
+              : message));
+        } else {
+          history.push(...exchange);
+        }
         self.color = parseColor(parsed.color) ?? self.color;
         return { reply: parsed, mood: mood.apply(parsed.mood) };
       }

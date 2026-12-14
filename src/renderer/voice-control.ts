@@ -13,6 +13,7 @@ import type { Display } from './display';
 import { emojiForeground, Foreground, prepareForeground } from './particles/foreground';
 import { debugTurn } from './debug';
 import { setParticleColor } from './particles/render';
+import { keepInGallery, savedForeground } from './addons/gallery';
 import { takePhoto } from './camera';
 import { VoiceListener } from './recording';
 import { playSpeech } from './speech';
@@ -149,9 +150,16 @@ export function bindVoiceControl(display: Display): VoiceControl {
   const devButton = device.querySelector<HTMLButtonElement>('#dev-button')!;
   const text = drawer(device);
 
+  /**
+   * A notice (something failed, a mode changed): said out loud in a local line,
+   * with no call to Claude, as soon as the moment is free. The text under the
+   * device gets it too, though it is hidden now.
+   */
   function notify(message: string): void {
     text.say(message);
     text.close(4);
+    lines.push(message);
+    sayNext();
   }
 
   // Muted: the microphone is closed and nothing is heard, until pressed again.
@@ -183,12 +191,13 @@ export function bindVoiceControl(display: Display): VoiceControl {
    * while the rest is made. The moments come with the whole reply (`full`),
    * often after the voice started; the body catches up when they arrive.
    */
-  async function speak(early: EarlyReply, full: Promise<VoiceReply | undefined>): Promise<void> {
+  async function speak(early: EarlyReply, full: Promise<VoiceReply | undefined>, keepShown = false): Promise<void> {
     const pieces = sentences(early.speech);
     // Asked for in order; the main process started them as soon as the speech was known.
     const voices = pieces.map(piece => window.anygoshi.synthesize(piece));
     for (const voice of voices) voice.catch(() => undefined);
-    if (!held && !display.showingBeing) display.showBeing();
+    // A local line, or a reply about the photo on screen, leaves whatever is shown.
+    if (!held && !keepShown && !display.showingBeing) display.showBeing();
     // The picture or emoji already shown is reused, not searched again.
     const same = (kind: string) => held?.kind === kind && held.key === formKey(early, kind) ? held.form : undefined;
     const emoji = same('emoji') ?? emojiForm(early.emoji);
@@ -330,13 +339,34 @@ export function bindVoiceControl(display: Display): VoiceControl {
     });
   }
 
-  /** A photo from the camera goes to Claude; `words` when the owner asked for it. */
-  async function lookAtOwner(words?: string): Promise<VoiceTurn> {
+  // The owner's photo is on screen: this turn speaks over it instead of going back to the body.
+  let photoShown = false;
+
+  /** Shows the owner's photo, framed on the face, and keeps it in the gallery. */
+  async function showOwnerPhoto(portrait: Blob): Promise<void> {
+    const bitmap = await createImageBitmap(portrait);
     try {
-      return await window.anygoshi.look(await takePhoto(), words);
+      const form = await prepareForeground(bitmap);
+      if (!form) return;
+      photoShown = display.transformInto(form, 'você');
+      await keepInGallery(form, true);
+    } catch (error) {
+      console.warn('Falha ao mostrar a foto.', error);
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  /** The owner asked for a photo: it goes to Claude with their words. */
+  async function lookAtOwner(words: string): Promise<VoiceTurn> {
+    try {
+      const photo = await takePhoto();
+      // The photo shows on screen while Anygoshi talks about it, and is kept in the gallery.
+      if (photo.portrait) await showOwnerPhoto(photo.portrait);
+      return await window.anygoshi.look(photo.jpeg, words);
     } catch (error) {
       console.warn('Falha ao tirar a foto.', error);
-      return { transcript: words ?? '', notice: 'Não consegui usar a câmera.' };
+      return { transcript: words, notice: 'Não consegui usar a câmera.' };
     }
   }
 
@@ -349,6 +379,13 @@ export function bindVoiceControl(display: Display): VoiceControl {
   window.anygoshi.onDevJob(note => {
     notes.push(note);
     if (!turnRunning) announceNext();
+  });
+
+  // Until now the turn was local (transcribing, the addons); from here Claude answers, and it says so.
+  window.anygoshi.onAsking(() => {
+    if (!turnRunning || display.focused) return;
+    text.say('[IA] pensando…');
+    display.setActivity('asking');
   });
 
   // The early part of the reply being written, for the turn waiting for it.
@@ -373,7 +410,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
       const first = await Promise.race([early, outcome.then(() => undefined)]);
       onEarly = undefined;
       const full = outcome.then(done => 'result' in done ? done.result.reply : undefined);
-      const speaking = first ? speak(first, full) : undefined;
+      const speaking = first ? speak(first, full, photoShown) : undefined;
 
       const done = await outcome;
       if ('error' in done) {
@@ -386,18 +423,22 @@ export function bindVoiceControl(display: Display): VoiceControl {
         debugTurn({ change: reply?.mood, timing: done.result.timing, picture: reply?.moments.some(moment => moment.form === 'image') ? 'buscando…' : 'nenhuma' });
         if (!speaking) {
           if (done.result.said !== undefined) {
-            // Answered locally by an addon: a short line in its own voice, or silence.
-            if (done.result.said) await speak(localLine(done.result.said), Promise.resolve(undefined));
+            // Answered locally by an addon: maybe a kept picture to become, a short line, or silence.
+            if (done.result.form) {
+              const saved = done.result.form;
+              await savedForeground(saved).then(form => display.transformInto(form, saved.label), error => console.warn('Falha ao mostrar a foto.', error));
+            }
+            if (done.result.said) await speak(localLine(done.result.said), Promise.resolve(undefined), true);
             else {
               display.setActivity('idle');
               text.close();
             }
           } else if (reply) {
-            await speak(reply, Promise.resolve(reply));
+            await speak(reply, Promise.resolve(reply), photoShown);
           } else {
             // A turn that failed leaves the body where it is: only "new conversation" resets it.
             display.setActivity('idle');
-            notify(notice ?? `Ouvi: ${transcript}`);
+            if (notice) notify(notice);
           }
         }
       }
@@ -408,6 +449,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
       console.warn('Falha no turno de voz.', error);
     } finally {
       onEarly = undefined;
+      photoShown = false;
       turnRunning = false;
       reset.disabled = false;
       listener.release();
@@ -495,12 +537,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
     }, quietBeforeMute);
   }
 
-  microphone.addEventListener('click', () => {
-    setMuted(!muted);
-    // Turned back on by the owner: it looks at them and says how they seem.
-    // Not while an addon holds the conversation, which keeps Claude out.
-    if (!muted && !display.focused) void runTurn(() => lookAtOwner());
-  });
+  microphone.addEventListener('click', () => setMuted(!muted));
 
   devButton.addEventListener('click', () => {
     devMode = !devMode;
@@ -551,10 +588,15 @@ export function bindVoiceControl(display: Display): VoiceControl {
     notify('Conversa nova.');
   });
 
-  function speakFirst(): boolean {
+  /** Greets the owner unasked; `look`: with a camera photo, the first time it sees them. */
+  function speakFirst(look = false): boolean {
     if (muted && mutedByQuiet) setMuted(false);
     if (muted || hearing || turnRunning) return false;
-    void runTurn(() => window.anygoshi.greet(display.takeIdleNote()));
+    void runTurn(async () => {
+      const before = display.takeIdleNote();
+      const photo = look ? await takePhoto().catch(error => console.warn('Falha ao tirar a foto.', error)) : undefined;
+      return window.anygoshi.greet(before, photo?.jpeg);
+    });
     return true;
   }
   return { notify, speakFirst };

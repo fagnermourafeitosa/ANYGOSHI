@@ -56,7 +56,7 @@ function noticeFor(error: unknown): string {
   if (error instanceof Anthropic.AuthenticationError) return 'Chave do Claude inválida.';
   if (error instanceof Anthropic.RateLimitError) return 'Claude ocupado. Tente daqui a pouco.';
   if (error instanceof Anthropic.APIConnectionError) return 'Sem conexão com o Claude.';
-  if (error instanceof MissingKeyError) return 'Guarde a chave do Claude no Keychain (veja o README).';
+  if (error instanceof MissingKeyError) return 'Guarde a chave do Claude no Keychain, como diz o README.';
   return 'O Claude não conseguiu responder agora.';
 }
 
@@ -115,6 +115,7 @@ function openDisplay(life: Life): void {
     show: view => { if (!window.isDestroyed()) window.webContents.send(channels.addonView, view); },
     load: key => life.value(key),
     save: (key, value) => life.setValue(key, value),
+    folder: name => join(app.getPath('userData'), 'addons', name),
   });
 
   // For tuning the prompt without speaking: ANYGOSHI_TEST_QUESTIONS="first|second" answers
@@ -132,7 +133,8 @@ function openDisplay(life: Life): void {
     const heard = Date.now();
     const transcript = testQuestions.shift() ?? await transcribe(audio, voice.signal);
     const hearMs = Date.now() - heard;
-    if (!transcript) return { transcript, notice: 'Não entendi a fala. Tente de novo.' };
+    // Noise the transcriber made nothing of: no answer, not even a notice.
+    if (!transcript) return { transcript, said: '' };
     const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
     if (dev !== true) life.heard();
     // An addon may answer on its own, with no call to Claude.
@@ -140,7 +142,7 @@ function openDisplay(life: Life): void {
     if (local) {
       if (debug) console.log(`[addon] ouvi "${transcript}" → ${local.look ? '(foto)' : local.say || '(silêncio)'}`);
       if (local.look) return { transcript, look: true, timing: { hearMs, thinkMs: 0 } };
-      return { transcript, said: local.say, timing: { hearMs, thinkMs: 0 } };
+      return { transcript, said: local.say, form: local.form, timing: { hearMs, thinkMs: 0 } };
     }
     return answer(transcript, dev === true, doing, hearMs);
   }
@@ -148,32 +150,38 @@ function openDisplay(life: Life): void {
   // Anygoshi speaks first: the owner came back into view after a while.
   const greeting = '[the owner has said nothing: they just came into view of your camera. You speak first: greet them as yourself, briefly, from what you remember and how you feel; then wait for them]';
   const greetingHeard = '(the owner came back into view; you spoke first)';
-  function greet(before: unknown): Promise<VoiceTurn> {
+  // The first time it sees the owner after opening, it greets them looking at a camera photo.
+  const firstSight = '[the owner has said nothing: you were just switched on and this is the first time you see them, through your camera; the photo is attached. You speak first: greet them naturally, as yourself, from what you remember and how you feel. If something in the photo, their face or what is around them, gives you a light joke, make it, kindly. Never say what mood or emotion they seem to be in. Then wait for them]';
+  const firstSightHeard = '(you were switched on and saw the owner for the first time; you spoke first)';
+  function greet(before: unknown, photo: unknown): Promise<VoiceTurn> {
     prefetch.clear();
     const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
+    const bytes = jpeg(photo);
+    if (bytes) return answer(firstSight, false, doing, 0, firstSightHeard, bytes);
     return answer(greeting, false, doing, 0, greetingHeard);
   }
 
-  // Anygoshi looks at the owner through the camera: asked to, or when they turn its hearing back on.
-  const lookAsked = '[the owner asked you to look: the photo from your camera is attached. Answer what they asked about it, as yourself]';
-  const lookOnReturn = '[the owner has said nothing: they just turned your hearing back on, and you look at them through your camera; the photo is attached. Speak first: say briefly how they look to you, their expression and the mood it suggests, as yourself; then wait for them]';
-  const lookOnReturnHeard = '(the owner turned your hearing back on; you looked at them and spoke first)';
+  /** A JPEG from the camera, never anything bigger than a photo. */
+  function jpeg(photo: unknown): Uint8Array | undefined {
+    const bytes = photo instanceof Uint8Array ? photo : undefined;
+    return bytes && bytes.byteLength <= 5_000_000 && bytes[0] === 0xff && bytes[1] === 0xd8 ? bytes : undefined;
+  }
+
+  // The owner asked for a photo: Claude sees it with their words.
+  const lookAsked = '[the owner asked you to look: the photo from your camera is attached. Answer what they asked about it, as yourself, with a light, kind joke about them or what is around them when the photo gives you one. Never say what mood or emotion they seem to be in]';
   function look(photo: unknown, words: unknown): Promise<VoiceTurn> {
     prefetch.clear();
-    const bytes = photo instanceof Uint8Array ? photo : undefined;
-    // A JPEG from the camera, never anything bigger than a photo.
-    if (!bytes || bytes.byteLength > 5_000_000 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
-      return Promise.resolve({ transcript: '', notice: 'Não consegui tirar a foto.' });
-    }
-    const asked = typeof words === 'string' && words.trim() ? words.trim() : undefined;
-    if (asked) return answer(`${asked}\n${lookAsked}`, false, undefined, 0, asked, bytes);
-    return answer(lookOnReturn, false, undefined, 0, lookOnReturnHeard, bytes);
+    const bytes = jpeg(photo);
+    const asked = typeof words === 'string' ? words.trim() : '';
+    if (!bytes || !asked) return Promise.resolve({ transcript: asked, notice: 'Não consegui tirar a foto.' });
+    return answer(`${asked}\n${lookAsked}`, false, undefined, 0, asked, bytes);
   }
 
   /** Claude's reply to `transcript`, with its voice and picture started early. */
   async function answer(transcript: string, dev: boolean, doing: string | undefined, hearMs: number, heardAs = transcript, photo?: Uint8Array): Promise<VoiceTurn> {
     try {
       const started = Date.now();
+      if (!window.isDestroyed()) window.webContents.send(channels.asking);
       if (dev !== true) life.beforeTurn();
       let earlyMs: number | undefined;
       const { reply, mood } = await (dev === true ? devConversation : conversation).reply(transcript, voice.signal, doing, early => {
@@ -211,8 +219,9 @@ function openDisplay(life: Life): void {
   ipc.handle(channels.camera, () =>
     process.platform !== 'darwin' || systemPreferences.askForMediaAccess('camera'));
   ipc.handle(channels.turn, (_, audio, dev, before) => converse(audio, dev, before));
-  ipc.handle(channels.greet, (_, before) => greet(before));
+  ipc.handle(channels.greet, (_, before, photo) => greet(before, photo));
   ipc.handle(channels.look, (_, photo, words) => look(photo, words));
+  ipc.handle(channels.addonInput, (_, name, input) => { if (typeof name === 'string') addons.receive(name, input); });
   // The camera sees the owner: a reunion, after a real absence, lets Anygoshi speak first.
   ipc.handle(channels.ownerHere, () => {
     const reunion = life.seen();
@@ -230,6 +239,7 @@ function openDisplay(life: Life): void {
   ipc.handle(channels.announce, async (_, note): Promise<VoiceTurn> => {
     const transcript = `[note from the app, not the owner's words] ${String(note)}\nTell the owner in a few words, then wait for them.`;
     try {
+      if (!window.isDestroyed()) window.webContents.send(channels.asking);
       const { reply, mood } = await devConversation.reply(transcript, voice.signal);
       return { transcript: '', reply, mood };
     } catch (error) {

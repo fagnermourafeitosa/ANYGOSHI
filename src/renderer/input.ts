@@ -1,5 +1,6 @@
 // Local inputs: pointer over the canvas, pasted text or images, and shortcuts.
 import type { Display } from './display';
+import { keepInGallery } from './addons/gallery';
 import type { Pointer } from './particles/presence';
 
 /** Tracks the pointer in swarm coordinates. Returns a getter for the latest state. */
@@ -30,7 +31,7 @@ export function trackPointer(canvas: HTMLCanvasElement, display: Display): () =>
 }
 
 /**
- * ⌘V / Ctrl+V   show the pasted image or text
+ * ⌘V / Ctrl+V   show the pasted image (and keep it, by name) or text
  * ⇧⌘P / ⇧Ctrl+P  show the portrait
  * Space          next portrait expression
  * Esc            toggle between the clock and the being
@@ -43,7 +44,8 @@ export function bindShortcuts(display: Display): void {
     const text = data.getData('text/plain').trim();
     if (!image && !text) return;
     event.preventDefault();
-    if (image) void display.showImage(image);
+    // A pasted picture is shown, then kept: the gallery asks who it is.
+    if (image) void display.showImage(image).then(form => form && keepInGallery(form));
     else display.showText(text);
   });
 

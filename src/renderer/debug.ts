@@ -4,7 +4,7 @@ import { type Mood, type MoodChange, moodNames } from '../mood';
 import type { VoiceTurn } from '../voice';
 
 const labels: Record<keyof Mood, string> = { happy: 'alegria', excited: 'animação', close: 'proximid', confident: 'confiança' };
-const activities: Record<string, string> = { idle: 'parado', listening: 'ouvindo', thinking: 'pensando', speaking: 'falando' };
+const activities: Record<string, string> = { idle: 'parado', listening: 'ouvindo', thinking: 'pensando', asking: 'pensando com a IA', speaking: 'falando' };
 
 const signed = (value: number) => `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(2)}`;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;

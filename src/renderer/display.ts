@@ -90,20 +90,21 @@ export class Display {
     return this.show(form, `Forma · ${label}`);
   }
 
-  /** Cuts the subject out of a photo (or uses its transparency) and forms it. */
-  async showImage(image: Blob): Promise<void> {
+  /** Cuts the subject out of a photo (or uses its transparency) and forms it. Resolves with the cut-out shown. */
+  async showImage(image: Blob): Promise<Foreground | undefined> {
     const current = ++this.revision;
     let bitmap: ImageBitmap | undefined;
     try {
       bitmap = await createImageBitmap(image);
-      if (current !== this.revision) return;
+      if (current !== this.revision) return undefined;
       const foreground = await prepareForeground(bitmap);
-      if (foreground && current === this.revision) this.show(foreground, 'Imagem');
+      if (foreground && current === this.revision && this.show(foreground, 'Imagem')) return foreground;
     } catch (error) {
       console.warn('Falha ao compor a imagem.', error);
     } finally {
       bitmap?.close();
     }
+    return undefined;
   }
 
   /**
@@ -254,8 +255,12 @@ export class Display {
   }
 
   /** What the being is doing: idle, listening, thinking or speaking. */
+  /** Told whenever the activity changes (the corner signal follows it). */
+  onActivity?: (activity: Activity) => void;
+
   setActivity(activity: Activity): void {
     this.being.setActivity(activity);
+    this.onActivity?.(activity);
   }
 
   /** Loudness of the speech playing now, or undefined when silent. */

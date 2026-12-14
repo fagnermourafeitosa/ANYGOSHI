@@ -21,12 +21,14 @@ const bridge: AnygoshiBridge = {
   remembered: () => ipcRenderer.invoke(channels.remembered),
   onAddonSay: listener => { ipcRenderer.on(channels.addonSay, (_, text: string) => listener(text)); },
   addonView: () => ipcRenderer.invoke(channels.addonView),
+  addonInput: (name, input) => ipcRenderer.invoke(channels.addonInput, name, input),
   onAddonView: listener => { ipcRenderer.on(channels.addonView, (_, view) => listener(view)); },
-  greet: before => ipcRenderer.invoke(channels.greet, before),
+  greet: (before, photo) => ipcRenderer.invoke(channels.greet, before, photo),
   look: (photo, words) => ipcRenderer.invoke(channels.look, photo, words),
   ownerHere: () => ipcRenderer.invoke(channels.ownerHere),
   onLonging: listener => { ipcRenderer.on(channels.longing, (_, level: number) => listener(level)); },
   debugMode: () => ipcRenderer.invoke(channels.debug),
+  onAsking: listener => { ipcRenderer.on(channels.asking, () => listener()); },
   onEarly: listener => {
     ipcRenderer.on(channels.early, (_, early: EarlyReply) => listener(early));
   },

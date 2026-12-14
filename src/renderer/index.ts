@@ -13,6 +13,9 @@ const canvas = document.querySelector('canvas')!;
 const context = canvas.getContext('2d')!;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const display = new Display(label => canvas.setAttribute('aria-label', label));
+// The corner signal: a dot while listening, "IA" while Claude answers.
+const signal = document.querySelector<HTMLElement>('.signal')!;
+display.onActivity = activity => { signal.dataset.state = activity; };
 
 function resize(): void {
   canvas.width = Math.round(canvas.clientWidth * devicePixelRatio);
