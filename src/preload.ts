@@ -23,6 +23,7 @@ const bridge: AnygoshiBridge = {
   addonView: () => ipcRenderer.invoke(channels.addonView),
   onAddonView: listener => { ipcRenderer.on(channels.addonView, (_, view) => listener(view)); },
   greet: before => ipcRenderer.invoke(channels.greet, before),
+  look: (photo, words) => ipcRenderer.invoke(channels.look, photo, words),
   ownerHere: () => ipcRenderer.invoke(channels.ownerHere),
   onLonging: listener => { ipcRenderer.on(channels.longing, (_, level: number) => listener(level)); },
   debugMode: () => ipcRenderer.invoke(channels.debug),

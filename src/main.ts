@@ -138,7 +138,8 @@ function openDisplay(life: Life): void {
     // An addon may answer on its own, with no call to Claude.
     const local = addons.hear(transcript);
     if (local) {
-      if (debug) console.log(`[addon] ouvi "${transcript}" → ${local.say || '(silêncio)'}`);
+      if (debug) console.log(`[addon] ouvi "${transcript}" → ${local.look ? '(foto)' : local.say || '(silêncio)'}`);
+      if (local.look) return { transcript, look: true, timing: { hearMs, thinkMs: 0 } };
       return { transcript, said: local.say, timing: { hearMs, thinkMs: 0 } };
     }
     return answer(transcript, dev === true, doing, hearMs);
@@ -153,8 +154,24 @@ function openDisplay(life: Life): void {
     return answer(greeting, false, doing, 0, greetingHeard);
   }
 
+  // Anygoshi looks at the owner through the camera: asked to, or when they turn its hearing back on.
+  const lookAsked = '[the owner asked you to look: the photo from your camera is attached. Answer what they asked about it, as yourself]';
+  const lookOnReturn = '[the owner has said nothing: they just turned your hearing back on, and you look at them through your camera; the photo is attached. Speak first: say briefly how they look to you, their expression and the mood it suggests, as yourself; then wait for them]';
+  const lookOnReturnHeard = '(the owner turned your hearing back on; you looked at them and spoke first)';
+  function look(photo: unknown, words: unknown): Promise<VoiceTurn> {
+    prefetch.clear();
+    const bytes = photo instanceof Uint8Array ? photo : undefined;
+    // A JPEG from the camera, never anything bigger than a photo.
+    if (!bytes || bytes.byteLength > 5_000_000 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+      return Promise.resolve({ transcript: '', notice: 'Não consegui tirar a foto.' });
+    }
+    const asked = typeof words === 'string' && words.trim() ? words.trim() : undefined;
+    if (asked) return answer(`${asked}\n${lookAsked}`, false, undefined, 0, asked, bytes);
+    return answer(lookOnReturn, false, undefined, 0, lookOnReturnHeard, bytes);
+  }
+
   /** Claude's reply to `transcript`, with its voice and picture started early. */
-  async function answer(transcript: string, dev: boolean, doing: string | undefined, hearMs: number, heardAs = transcript): Promise<VoiceTurn> {
+  async function answer(transcript: string, dev: boolean, doing: string | undefined, hearMs: number, heardAs = transcript, photo?: Uint8Array): Promise<VoiceTurn> {
     try {
       const started = Date.now();
       if (dev !== true) life.beforeTurn();
@@ -164,7 +181,7 @@ function openDisplay(life: Life): void {
         prefetch.startSpeech(early.speech);
         if (early.image_url || early.image_search) prefetch.startPicture(early.image_url, early.image_search);
         if (!window.isDestroyed()) window.webContents.send(channels.early, early);
-      });
+      }, photo);
       const thinkMs = Date.now() - started;
       if (dev !== true) life.record(heardAs, reply);
       void addons.act(reply.addons);
@@ -195,6 +212,7 @@ function openDisplay(life: Life): void {
     process.platform !== 'darwin' || systemPreferences.askForMediaAccess('camera'));
   ipc.handle(channels.turn, (_, audio, dev, before) => converse(audio, dev, before));
   ipc.handle(channels.greet, (_, before) => greet(before));
+  ipc.handle(channels.look, (_, photo, words) => look(photo, words));
   // The camera sees the owner: a reunion, after a real absence, lets Anygoshi speak first.
   ipc.handle(channels.ownerHere, () => {
     const reunion = life.seen();

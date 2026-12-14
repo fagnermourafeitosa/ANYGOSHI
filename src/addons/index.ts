@@ -4,12 +4,13 @@
 import { z } from 'zod';
 import type { Addon, AddonHost, AddonModule, Heard } from './addon';
 import { agenda } from './agenda';
+import { photo } from './photo';
 import { pomodoro } from './pomodoro';
 import { timer } from './timer';
 import { words } from './words';
 
 /** Every addon, in the order they hear the owner. */
-export const addonModules: readonly AddonModule[] = [pomodoro, timer, agenda];
+export const addonModules: readonly AddonModule[] = [pomodoro, timer, agenda, photo];
 
 /** The addons' fields of Claude's reply, as one object. */
 export const addonReplyField = z.object(Object.fromEntries(

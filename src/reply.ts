@@ -117,8 +117,9 @@ export interface Conversation {
    * `before`: what Anygoshi was doing on its own when the owner spoke, if anything.
    * `onEarly`: called once, while the reply is still being written, as soon as
    * the speech and the picture are known.
+   * `photo`: a JPEG from the camera that Anygoshi sees with the words.
    */
-  reply(transcript: string, signal: AbortSignal, before?: string, onEarly?: (early: EarlyReply) => void): Promise<{ reply: VoiceReply; mood: Mood }>;
+  reply(transcript: string, signal: AbortSignal, before?: string, onEarly?: (early: EarlyReply) => void, photo?: Uint8Array): Promise<{ reply: VoiceReply; mood: Mood }>;
   /** Forgets everything said so far. */
   reset(): void;
 }
@@ -168,7 +169,7 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
   const system = dev ? `${instructions}\n\n${devInstructions}` : instructions;
 
   return {
-    async reply(transcript, signal, before, onEarly) {
+    async reply(transcript, signal, before, onEarly, photo) {
       client ??= new Anthropic({ apiKey: await apiKey() });
       const { mood, color } = self;
       // The long memory: all of it when a conversation starts, then what the words bring back.
@@ -177,9 +178,13 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
         remembering.news(),
         remembering.remind(transcript),
       ].filter(Boolean).map(note => `${note}\n`).join('') : '';
+      const words = `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ', your original gold' : ''}]\n${remembered}${before ? `[before the owner spoke: ${before}]\n` : ''}${transcript}`;
       const turn: Anthropic.Beta.BetaMessageParam = {
         role: 'user',
-        content: `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ', your original gold' : ''}]\n${remembered}${before ? `[before the owner spoke: ${before}]\n` : ''}${transcript}`,
+        content: photo ? [
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: Buffer.from(photo).toString('base64') } },
+          { type: 'text', text: words },
+        ] : words,
       };
       // This turn's exchanges: the owner's words, then any tool calls and their results.
       const exchange: Anthropic.Beta.BetaMessageParam[] = [turn];
@@ -227,6 +232,8 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
         const parsed = response.parsed_output;
         if (!parsed) throw new Error('Resposta do Claude fora do formato.');
         // Only a completed exchange enters the memory, so a failed turn leaves no gap.
+        // A photo stays as it was sent: the history cannot be rewritten once
+        // Claude has thought over it, and from the cache it costs little.
         history.push(...exchange);
         self.color = parseColor(parsed.color) ?? self.color;
         return { reply: parsed, mood: mood.apply(parsed.mood) };

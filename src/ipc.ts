@@ -27,6 +27,7 @@ export const channels = {
   early: 'voice:early',
   remembered: 'memory:remembered',
   greet: 'company:greet',
+  look: 'company:look',
   ownerHere: 'company:owner-here',
   longing: 'company:longing',
   addonSay: 'addons:say',
@@ -64,6 +65,12 @@ export interface AnygoshiBridge {
   resetConversation(): Promise<Mood>;
   /** Anygoshi speaks first, greeting the owner who came back into view. */
   greet(before?: string): Promise<VoiceTurn>;
+  /**
+   * Anygoshi looks at a camera photo (JPEG) and says what it sees: with the
+   * owner's `words` when they asked for it, or on its own when they turned
+   * its hearing back on.
+   */
+  look(photo: Uint8Array, words?: string): Promise<VoiceTurn>;
   /** The camera sees the owner. Resolves with how much it missed them when this is a reunion. */
   ownerHere(): Promise<{ longing: number } | undefined>;
   /** How much it misses the owner, 0 to 1, sent now and then. */

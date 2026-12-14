@@ -2,18 +2,24 @@
 // at a two-second pause, goes to the main process for the transcript and Claude's
 // reply, which is spoken while playing Claude's score: postures, gazes, forms and
 // the animations Claude wrote, timed to the words. One turn at a time: while a
-// turn runs, nothing new is heard. The mute button stops listening. The dev
+// turn runs, nothing new is heard. The mute button stops listening, and so do
+// ten quiet seconds; seeing the owner come back opens it again. The dev
 // button switches to dev mode, a separate conversation in which Anygoshi reads
 // its own code and research and proposes specs. New conversation: Claude
 // forgets everything, in both modes. Text goes to the drawer that slides
 // out under the device.
-import { type EarlyReply, type Moment, parseColor, sentences, type VoiceReply } from '../voice';
+import { type EarlyReply, type Moment, parseColor, sentences, type VoiceReply, type VoiceTurn } from '../voice';
 import type { Display } from './display';
 import { emojiForeground, Foreground, prepareForeground } from './particles/foreground';
 import { debugTurn } from './debug';
 import { setParticleColor } from './particles/render';
+import { takePhoto } from './camera';
 import { VoiceListener } from './recording';
 import { playSpeech } from './speech';
+
+// With nothing heard or said for this long, the microphone closes by itself,
+// so a room full of other voices does not keep calling Claude.
+const quietBeforeMute = 10_000;
 
 /** The first character when it is an emoji. */
 function singleEmoji(text: string): string | undefined {
@@ -150,6 +156,9 @@ export function bindVoiceControl(display: Display): VoiceControl {
 
   // Muted: the microphone is closed and nothing is heard, until pressed again.
   let muted = false;
+  // Muted by itself after a quiet while, not by the owner: seeing the owner opens it again.
+  let mutedByQuiet = false;
+  let quietTimer: number | undefined;
   // Dev mode: turns go to the dev conversation, which has the local tools.
   let devMode = false;
   let turnRunning = false;
@@ -314,7 +323,21 @@ export function bindVoiceControl(display: Display): VoiceControl {
   /** One whole turn: transcript, reply and speech. The listener is held meanwhile. */
   async function turn(wav: ArrayBuffer): Promise<void> {
     const before = display.takeIdleNote();
-    await runTurn(() => window.anygoshi.converse(wav, devMode, before));
+    await runTurn(async () => {
+      const heard = await window.anygoshi.converse(wav, devMode, before);
+      // Asked for a photo: Anygoshi looks, and Claude sees it with the words.
+      return heard.look ? lookAtOwner(heard.transcript) : heard;
+    });
+  }
+
+  /** A photo from the camera goes to Claude; `words` when the owner asked for it. */
+  async function lookAtOwner(words?: string): Promise<VoiceTurn> {
+    try {
+      return await window.anygoshi.look(await takePhoto(), words);
+    } catch (error) {
+      console.warn('Falha ao tirar a foto.', error);
+      return { transcript: words ?? '', notice: 'Não consegui usar a câmera.' };
+    }
   }
 
   // Notes from the app (a spec finished implementing) wait for a quiet moment.
@@ -388,6 +411,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
       turnRunning = false;
       reset.disabled = false;
       listener.release();
+      waitForQuiet();
       if (notes.length) announceNext();
       else sayNext();
     }
@@ -409,6 +433,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
   const listener = new VoiceListener({
     onSpeechStart() {
       hearing = true;
+      window.clearTimeout(quietTimer);
       if (!held && !display.showingBeing) display.showBeing();
       display.setActivity('listening');
       text.say('ouvindo…');
@@ -444,16 +469,37 @@ export function bindVoiceControl(display: Display): VoiceControl {
     }
   }
 
-  microphone.addEventListener('click', () => {
-    muted = !muted;
+  function setMuted(value: boolean): void {
+    muted = value;
     showMuted();
+    window.clearTimeout(quietTimer);
     if (muted) {
       void listener.stop();
       display.hear(undefined);
       if (!turnRunning) display.setActivity('idle');
     } else {
+      mutedByQuiet = false;
       void listen();
+      waitForQuiet();
     }
+  }
+
+  /** After a quiet while with nothing heard or said, the microphone closes by itself. */
+  function waitForQuiet(): void {
+    window.clearTimeout(quietTimer);
+    if (muted) return;
+    quietTimer = window.setTimeout(() => {
+      if (muted || hearing || turnRunning) return waitForQuiet();
+      setMuted(true);
+      mutedByQuiet = true;
+    }, quietBeforeMute);
+  }
+
+  microphone.addEventListener('click', () => {
+    setMuted(!muted);
+    // Turned back on by the owner: it looks at them and says how they seem.
+    // Not while an addon holds the conversation, which keeps Claude out.
+    if (!muted && !display.focused) void runTurn(() => lookAtOwner());
   });
 
   devButton.addEventListener('click', () => {
@@ -481,6 +527,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
 
   showMuted();
   void listen();
+  waitForQuiet();
   // What the body keeps from earlier conversations.
   void window.anygoshi.remembered().then(({ baseline, animations }) => {
     display.setBaseline(baseline);
@@ -505,6 +552,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
   });
 
   function speakFirst(): boolean {
+    if (muted && mutedByQuiet) setMuted(false);
     if (muted || hearing || turnRunning) return false;
     void runTurn(() => window.anygoshi.greet(display.takeIdleNote()));
     return true;

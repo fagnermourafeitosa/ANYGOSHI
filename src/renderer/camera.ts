@@ -1,6 +1,7 @@
 // Where the person is: the camera, read a few times a second by the macOS face
 // detector (Chromium's FaceDetector, enabled by the main process). Only the
-// position of the largest face is used; no frame leaves this module.
+// position of the largest face is used. A frame leaves this module only as a
+// photo the owner asked for, or when they turn Anygoshi's hearing back on.
 import type { SeenFace } from './being';
 
 declare class FaceDetector {
@@ -71,4 +72,35 @@ export async function watchFace(onFace: (face: SeenFace | undefined) => void): P
     window.clearTimeout(timer);
     for (const track of stream.getTracks()) track.stop();
   };
+}
+
+// A photo is sharper than the face tracking needs, and still small to send.
+const photoWidth = 1024;
+
+/** Takes one photo from the camera, as a JPEG. */
+export async function takePhoto(): Promise<Uint8Array> {
+  if (!await window.anygoshi.requestCamera()) throw new CameraDenied('Câmera bloqueada pelo macOS.');
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+  try {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    await Promise.race([
+      video.play(),
+      new Promise((_, reject) => setTimeout(() => reject(new CameraDenied('A câmera não enviou imagem.')), 5_000)),
+    ]);
+    // The first frames come out dark while the camera adjusts its exposure.
+    await new Promise(resolve => setTimeout(resolve, 600));
+    const scale = Math.min(1, photoWidth / video.videoWidth);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    if (!blob) throw new Error('Foto vazia.');
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    for (const track of stream.getTracks()) track.stop();
+  }
 }

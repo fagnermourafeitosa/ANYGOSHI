@@ -14,6 +14,8 @@ import type { z } from 'zod';
 export interface Heard {
   /** A short line to say out loud, locally; empty to stay silent. */
   say: string;
+  /** The owner wants Anygoshi to look: a camera photo goes to Claude with their words. */
+  look?: true;
 }
 
 /** What the app gives an addon. */

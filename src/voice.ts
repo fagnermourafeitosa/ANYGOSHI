@@ -155,6 +155,8 @@ export interface VoiceTurn {
   baseline?: Feelings;
   /** Answered locally by an addon, with no reply from Claude: the line to say, empty for silence. */
   said?: string;
+  /** The owner asked Anygoshi to look: take a photo and send it with `look`. */
+  look?: true;
   /** How long transcribing and replying took, in milliseconds. */
   timing?: { hearMs: number; thinkMs: number };
   notice?: string;

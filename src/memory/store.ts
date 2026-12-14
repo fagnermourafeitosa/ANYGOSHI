@@ -85,6 +85,8 @@ export function openMemory(file: string) {
   const db = new DatabaseSync(file);
   db.exec('pragma journal_mode = wal');
   db.exec(schema);
+  // Words kept from before summing up deleted them.
+  db.exec('delete from turns where episode in (select id from episodes where summed = 1)');
 
   const getSelf = (key: string): unknown => {
     const row = db.prepare('select value from self where key = ?').get(key) as { value: string } | undefined;
@@ -120,6 +122,8 @@ export function openMemory(file: string) {
       db.prepare('update episodes set summary = ?, feeling = ?, importance = ?, summed = 1 where id = ?')
         .run(summary, feeling, Math.max(1, Math.min(10, Math.round(importance))), episode);
       db.prepare('insert into episode_words (rowid, summary) values (?, ?)').run(episode, summary);
+      // The summary is what stays: the words themselves are not kept.
+      db.prepare('delete from turns where episode = ?').run(episode);
     },
 
     dropEpisode(episode: number): void {
@@ -209,7 +213,7 @@ export function openMemory(file: string) {
     lastTogether(): number | undefined {
       const saved = getSelf('last_together') as number | undefined;
       if (saved !== undefined) return saved;
-      const row = db.prepare('select max(at) as at from turns').get() as { at: number | null };
+      const row = db.prepare('select max(coalesce(ended, started)) as at from episodes').get() as { at: number | null };
       return row.at ?? undefined;
     },
 
