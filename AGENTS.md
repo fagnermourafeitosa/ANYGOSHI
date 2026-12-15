@@ -13,6 +13,7 @@ O app é Electron com dois processos. O processo principal tem acesso ao sistema
 ```
 src/
   main.ts            processo principal: janela, turnos de voz, IPC
+  triggers.ts        contrato de entrada para desktop e dispositivos físicos
   ipc.ts             contrato da bridge (canais e tipos); preload.ts só repassa
   reply.ts           conversa com o Claude: schema da resposta, histórico, cache
   prompt.md          personalidade e regras do corpo, em inglês, para o Claude
@@ -28,6 +29,8 @@ src/
   image-fetch.ts     baixa imagens da internet com limites de segurança
   renderer/
     index.ts         liga tudo no renderer
+    input.ts         adaptador de entradas do desktop
+    surface-input.ts estado de toque e mira, independente da origem
     display.ts       API única da tela: toda forma passa por aqui
     being.ts         o corpo: postura, olhos, reflexos, estados
     voice-control.ts microfone, turnos, fala, avisos
@@ -63,6 +66,16 @@ Fora do git: `dist/`, `vendor/`, `node_modules/`, bancos e logs (veja `.gitignor
 | Uma ideia maior antes de implementar | uma spec em `specs/` |
 
 ## Premissas de desenvolvimento
+
+### Desktop e dispositivo físico desde o início
+
+Presuma sempre que o Anygoshi pode rodar tanto no desktop quanto em um dispositivo físico. Ao criar ou alterar uma funcionalidade, mantenha o comportamento reutilizável nos dois ambientes. Electron, DOM e APIs de sensores ficam nos adaptadores de plataforma. Estado, decisões e reações do bichinho ficam nos módulos que implementam o comportamento.
+
+Todo gatilho deve chamar um método explícito. Isso vale para ativação, desativação, toque, movimento, sacudida, bússola, voz, presença e temporizadores. Um listener de janela, mouse ou sensor trata o evento da plataforma, converte os dados para o contrato e chama o método. A mesma ação deve poder ser chamada por outro adaptador ou por um teste sem fabricar eventos do desktop.
+
+Use o contrato em [\`src/triggers.ts\`](src/triggers.ts) para ativação e entradas da superfície. O desktop liga foco e visibilidade a \`activate()\` e \`deactivate()\`. Um botão ou evento de energia de um dispositivo pode chamar os mesmos métodos. O desktop converte o mouse em \`beginTouch()\`, \`moveTouch()\` e \`endTouch()\`. Uma tela sensível ao toque pode entregar as mesmas coordenadas lógicas. A câmera é um adaptador. Seu ciclo de vida responde à ativação e à preferência do usuário.
+
+Quando implementar um comportamento de sacudida, orientação ou direção, declare o método e documente o significado e a unidade dos dados que ele recebe. O adaptador converte a leitura do acelerômetro ou da bússola para esse contrato. A reação fica em um método do corpo ou do módulo responsável, com uma única implementação compartilhada.
 
 ### Comportamento dinâmico, sem casos listados
 

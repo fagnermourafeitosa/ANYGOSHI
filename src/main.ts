@@ -3,8 +3,11 @@ import { join } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { app, BrowserWindow, screen, systemPreferences } from 'electron';
 import { fetchImage } from './image-fetch';
+import { configureMeter, LimitError, meter, validate, afterWake } from './usage';
+import { available as hasKokoro } from './kokoro';
+import { games, readHabits, reinforce } from './habits';
 import { channels } from './ipc';
-import { transcribe } from './native-voice';
+import { transcribe, whisperAvailable } from './native-voice';
 import { portraitFiles, PortraitFrameId } from './portrait-frames';
 import { createDevJobs } from './dev-jobs';
 import { createDevTools } from './dev-tools';
@@ -53,6 +56,7 @@ function segmentPixels(pixels: unknown): Promise<Uint8ClampedArray> {
 }
 
 function noticeFor(error: unknown): string {
+  if (error instanceof LimitError) return error.message;
   if (error instanceof Anthropic.AuthenticationError) return 'Chave do Claude inválida.';
   if (error instanceof Anthropic.RateLimitError) return 'Claude ocupado. Tente daqui a pouco.';
   if (error instanceof Anthropic.APIConnectionError) return 'Sem conexão com o Claude.';
@@ -125,13 +129,19 @@ function openDisplay(life: Life): void {
   // The voice and picture of the reply being written, started before it is done.
   const prefetch = createPrefetch(
     text => synthesize(text, 'natural', voice.signal),
-    (url, search) => fetchImage(url, search, voice.signal),
+    (url, search) => meter.settings().offline ? Promise.resolve(undefined) : fetchImage(url, search, voice.signal),
   );
+
+  const cameraActive = () => !window.isDestroyed() && window.isFocused() && window.isVisible() && !window.isMinimized();
+  const inactiveCamera = 'Ative a janela do Anygoshi para tirar uma foto.';
 
   async function converse(audio: unknown, dev: unknown, before: unknown): Promise<VoiceTurn> {
     prefetch.clear();
     const heard = Date.now();
-    const transcript = testQuestions.shift() ?? await transcribe(audio, voice.signal);
+    const raw = testQuestions.shift() ?? await transcribe(audio, voice.signal);
+    const transcript = afterWake(raw, meter.settings().wake);
+    if (transcript === undefined) return { transcript: '', said: '' };
+    if (raw && !transcript) return { transcript, said: 'Estou ouvindo.' };
     const hearMs = Date.now() - heard;
     // Noise the transcriber made nothing of: no answer, not even a notice.
     if (!transcript) return { transcript, said: '' };
@@ -141,24 +151,17 @@ function openDisplay(life: Life): void {
     const local = addons.hear(transcript);
     if (local) {
       if (debug) console.log(`[addon] ouvi "${transcript}" → ${local.look ? '(foto)' : local.say || '(silêncio)'}`);
-      if (local.look) return { transcript, look: true, timing: { hearMs, thinkMs: 0 } };
+      if (local.look) {
+        if (!cameraActive()) return { transcript, notice: inactiveCamera };
+        if (!meter.settings().camera) return { transcript, notice: 'A câmera está desligada nos ajustes.' };
+        try { meter.check(); } catch (error) { return { transcript, notice: noticeFor(error) }; }
+        return { transcript, look: true, timing: { hearMs, thinkMs: 0 } };
+      }
+
       return { transcript, said: local.say, form: local.form, timing: { hearMs, thinkMs: 0 } };
     }
+    if (meter.settings().offline) return { transcript, said: 'Estou no modo local. Posso ajudar com o timer, o pomodoro e a galeria.' };
     return answer(transcript, dev === true, doing, hearMs);
-  }
-
-  // Anygoshi speaks first: the owner came back into view after a while.
-  const greeting = '[the owner has said nothing: they just came into view of your camera. You speak first: greet them as yourself, briefly, from what you remember and how you feel; then wait for them]';
-  const greetingHeard = '(the owner came back into view; you spoke first)';
-  // The first time it sees the owner after opening, it greets them looking at a camera photo.
-  const firstSight = '[the owner has said nothing: you were just switched on and this is the first time you see them, through your camera; the photo is attached. You speak first: greet them naturally, as yourself, from what you remember and how you feel. If something in the photo, their face or what is around them, gives you a light joke, make it, kindly. Never say what mood or emotion they seem to be in. Then wait for them]';
-  const firstSightHeard = '(you were switched on and saw the owner for the first time; you spoke first)';
-  function greet(before: unknown, photo: unknown): Promise<VoiceTurn> {
-    prefetch.clear();
-    const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
-    const bytes = jpeg(photo);
-    if (bytes) return answer(firstSight, false, doing, 0, firstSightHeard, bytes);
-    return answer(greeting, false, doing, 0, greetingHeard);
   }
 
   /** A JPEG from the camera, never anything bigger than a photo. */
@@ -173,6 +176,8 @@ function openDisplay(life: Life): void {
     prefetch.clear();
     const bytes = jpeg(photo);
     const asked = typeof words === 'string' ? words.trim() : '';
+    if (!cameraActive()) return Promise.resolve({ transcript: asked, notice: inactiveCamera });
+    if (!meter.settings().camera) return Promise.resolve({ transcript: asked, notice: 'A câmera está desligada nos ajustes.' });
     if (!bytes || !asked) return Promise.resolve({ transcript: asked, notice: 'Não consegui tirar a foto.' });
     return answer(`${asked}\n${lookAsked}`, false, undefined, 0, asked, bytes);
   }
@@ -181,6 +186,7 @@ function openDisplay(life: Life): void {
   async function answer(transcript: string, dev: boolean, doing: string | undefined, hearMs: number, heardAs = transcript, photo?: Uint8Array): Promise<VoiceTurn> {
     try {
       const started = Date.now();
+      meter.check();
       if (!window.isDestroyed()) window.webContents.send(channels.asking);
       if (dev !== true) life.beforeTurn();
       let earlyMs: number | undefined;
@@ -189,7 +195,7 @@ function openDisplay(life: Life): void {
         prefetch.startSpeech(early.speech);
         if (early.image_url || early.image_search) prefetch.startPicture(early.image_url, early.image_search);
         if (!window.isDestroyed()) window.webContents.send(channels.early, early);
-      }, photo);
+      }, photo, text => prefetch.startSpeech(text));
       const thinkMs = Date.now() - started;
       if (dev !== true) life.record(heardAs, reply);
       void addons.act(reply.addons);
@@ -217,9 +223,10 @@ function openDisplay(life: Life): void {
   ipc.handle(channels.microphone, () =>
     process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone'));
   ipc.handle(channels.camera, () =>
-    process.platform !== 'darwin' || systemPreferences.askForMediaAccess('camera'));
+    cameraActive() && meter.settings().camera && (process.platform !== 'darwin' || systemPreferences.askForMediaAccess('camera')));
   ipc.handle(channels.turn, (_, audio, dev, before) => converse(audio, dev, before));
-  ipc.handle(channels.greet, (_, before, photo) => greet(before, photo));
+  ipc.handle(channels.greet, () => ({ transcript: '', said: addons.holding() ? '' :
+    (new Date().getHours() < 12 ? 'Bom dia! Que bom te ver.' : 'Oi! Que bom ter você por aqui.') }));
   ipc.handle(channels.look, (_, photo, words) => look(photo, words));
   ipc.handle(channels.addonInput, (_, name, input) => { if (typeof name === 'string') addons.receive(name, input); });
   // The camera sees the owner: a reunion, after a real absence, lets Anygoshi speak first.
@@ -239,6 +246,7 @@ function openDisplay(life: Life): void {
   ipc.handle(channels.announce, async (_, note): Promise<VoiceTurn> => {
     const transcript = `[note from the app, not the owner's words] ${String(note)}\nTell the owner in a few words, then wait for them.`;
     try {
+      meter.check();
       if (!window.isDestroyed()) window.webContents.send(channels.asking);
       const { reply, mood } = await devConversation.reply(transcript, voice.signal);
       return { transcript: '', reply, mood };
@@ -248,9 +256,31 @@ function openDisplay(life: Life): void {
     }
   });
   ipc.handle(channels.image, async (_, url, search) => {
+    if (meter.settings().offline) return;
     const picture = await prefetch.picture(String(url ?? ''), String(search ?? ''));
     if (debug) console.log(`[imagem] ${picture ? `de ${picture.source}` : 'nenhuma achada'}`);
     return picture;
+  });
+  const preferences = () => ({ kokoro: hasKokoro(), whisper: whisperAvailable(), settings: meter.settings(), stats: meter.totals(), facts: life.facts() });
+  const habits = () => readHabits(life.value('company:habits'));
+  ipc.handle(channels.habits, habits);
+  ipc.handle(channels.play, (_, game) => {
+    if (!games.includes(game)) throw Error('Brincadeira desconhecida.');
+    const current = habits();
+    reinforce(current, game, new Date().getHours());
+    life.setValue('company:habits', current);
+    return current;
+  });
+  ipc.handle(channels.preferences, () => preferences());
+  ipc.handle(channels.saveSettings, (_, value) => {
+    life.setValue('preferences', validate(value));
+    prefetch.clear();
+    if (meter.settings().offline || meter.settings().voice !== 'pocket') stopVoice();
+    return preferences();
+  });
+  ipc.handle(channels.editFact, (_, id, text) => {
+    life.editFact(id, text);
+    return preferences();
   });
   ipc.handle(channels.debug, () => debug);
   ipc.handle(channels.reset, () => {
@@ -273,10 +303,12 @@ function openDisplay(life: Life): void {
 }
 
 void app.whenReady().then(() => {
-  warmUpVoice();
+
   // The long memory, in one SQLite file in the app's data folder.
   const life = createLife(join(app.getPath('userData'), 'memory.sqlite'), line => { if (debug) console.log(line); });
-  void life.start();
+  configureMeter(life, hasKokoro() ? 'alex' : 'pocket');
+  if (!meter.settings().offline && meter.settings().voice === 'pocket') warmUpVoice();
+  if (!meter.settings().offline) void life.start();
   openDisplay(life);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) openDisplay(life);

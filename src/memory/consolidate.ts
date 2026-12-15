@@ -3,6 +3,7 @@
 // returns: a short summary of the conversation from Anygoshi's side, how it
 // felt and how much it mattered; what to add, change or forget among the
 // facts; and how this conversation nudges Anygoshi's resting mood.
+import { meter } from '../usage';
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
@@ -61,21 +62,34 @@ export async function sumUpEpisode(memory: Memory, episode: number, signal?: Abo
     return false;
   }
   const transcript = turns.map(turn => `Owner: ${turn.heard}\nYou: ${turn.said}`).join('\n');
-  const client = new Anthropic({ apiKey: await apiKey() });
+  const greetings = new Set([
+    '(you were switched on and saw the owner for the first time; you spoke first)',
+    '(the owner came back into view; you spoke first)',
+  ]);
+  if (turns.every(t => greetings.has(t.heard))) {
+    memory.dropEpisode(episode);
+    return false;
+  }
+  meter.check();
+  const facts = memory.facts().slice(0, 40);
+  const client = new Anthropic({ maxRetries: 0, apiKey: await apiKey() });
+  const account = meter.reserve('summary');
   const response = await client.beta.messages.parse({
     model,
     max_tokens: 4_000,
     system: instructions,
     messages: [{
       role: 'user',
-      content: `Conversation on ${time.format(new Date(turns[0].at))}:\n${transcript}\n\nWhat you keep now:\n${listFacts(memory.facts())}`,
+      content: `Conversation on ${time.format(new Date(turns[0].at))}:\n${transcript}\n\nWhat you keep now:\n${listFacts(facts)}`,
     }],
     output_config: { effort: 'low', format: betaZodOutputFormat(summarySchema) },
   }, { signal });
+  account(response.usage);
   const result = response.parsed_output;
   if (!result) throw new Error('Resumo da conversa fora do formato.');
 
-  const known = new Set(memory.facts().map(fact => fact.id));
+  const current = new Map(memory.facts().map(f => [f.id, f.text]));
+  const known = new Set(facts.filter(f => current.get(f.id) === f.text).map(f => f.id));
   for (const id of result.forget) if (known.has(id)) memory.forgetFact(id);
   for (const { id, text } of result.update) if (known.has(id) && text.trim()) memory.updateFact(id, text.trim());
   for (const { kind, text } of result.add) if (text.trim()) memory.addFact(kind, text.trim());

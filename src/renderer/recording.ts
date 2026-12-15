@@ -29,15 +29,15 @@ function toWav(chunks: Float32Array[]): ArrayBuffer {
 // How the listener cuts what the person says into separate utterances.
 const chunkSeconds = 1024 / sampleRate;
 // Voice must last this long to count, so clicks and coughs are ignored.
-const voiceToStart = 0.15;
+const voiceToStart = 0.09;
 // Audio kept from just before the voice started, so the first syllable is not cut.
 const preRollSeconds = 0.4;
 // A pause this long ends the utterance.
-const pauseToEnd = 2;
+const pauseToEnd = 0.85;
 // Silence kept after the last word.
-const tailSeconds = 0.3;
+const tailSeconds = 0.45;
 // Shorter than this in total voice and it was not speech.
-const minVoiceSeconds = 0.3;
+const minVoiceSeconds = 0.15;
 
 type ListenerEvents = {
   /** Someone started speaking: an utterance is being recorded. */
@@ -52,7 +52,7 @@ type ListenerEvents = {
 
 /**
  * Listens to the microphone all the time and cuts it into utterances: recording
- * starts when the person speaks and ends after a pause of two seconds. While held,
+ * starts when the person speaks and ends after a brief pause. While held,
  * it hears nothing, so a turn never overlaps the next one and Anygoshi never
  * hears its own voice.
  */
@@ -60,6 +60,7 @@ export class VoiceListener {
   private stream?: MediaStream;
   private context?: AudioContext;
   private held = false;
+  private generation = 0;
   private noise = 0.003;
   private voiceRun = 0;
   private preRoll: Float32Array[] = [];
@@ -74,6 +75,7 @@ export class VoiceListener {
   /** Opens the microphone. Rejects when it cannot be opened. */
   async start(): Promise<void> {
     if (this.stream) return;
+    const generation = ++this.generation;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
     });
@@ -83,12 +85,17 @@ export class VoiceListener {
       const capture = new AudioWorkletNode(context, 'anygoshi-microphone');
       context.createMediaStreamSource(stream).connect(capture);
       capture.connect(context.destination);
-      capture.port.onmessage = ({ data }: MessageEvent<Float32Array>) => this.add(data);
+      capture.port.onmessage = ({ data }: MessageEvent<Float32Array>) => { if (generation === this.generation) this.add(data); };
       await context.resume();
     } catch (error) {
       for (const track of stream.getTracks()) track.stop();
       await context.close();
       throw error;
+    }
+    if (generation !== this.generation) {
+      for (const track of stream.getTracks()) track.stop();
+      await context.close();
+      return;
     }
     this.stream = stream;
     this.context = context;
@@ -97,6 +104,7 @@ export class VoiceListener {
 
   /** Closes the microphone, dropping anything half recorded. */
   async stop(): Promise<void> {
+    this.generation++;
     const { stream, context } = this;
     this.stream = undefined;
     this.context = undefined;
@@ -127,7 +135,7 @@ export class VoiceListener {
     let energy = 0;
     for (const sample of samples) energy += sample * sample;
     const level = Math.sqrt(energy / samples.length);
-    const voiced = level > Math.max(0.01, this.noise * 3);
+    const voiced = level > Math.max(0.006, this.noise * 2.6);
     if (!voiced) this.noise += (Math.min(level, 0.008) - this.noise) * 0.05;
 
     const recording = this.recording;

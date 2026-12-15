@@ -7,6 +7,8 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { app } from 'electron';
+import { kokoro, available as hasKokoro } from './kokoro';
+import { meter } from './usage';
 import { sayToWav } from './native-voice';
 import { Pace, paces } from './voice';
 
@@ -124,7 +126,16 @@ async function pocketToWav(text: string, signal: AbortSignal): Promise<Buffer> {
 export async function synthesize(text: unknown, pace: unknown, signal: AbortSignal): Promise<Buffer> {
   if (typeof text !== 'string' || !text.trim()) throw new Error('Não foi possível falar a resposta.');
   const speech = text.trim().slice(0, 600);
-  if (voiceAvailable()) {
+  const settings = meter.settings();
+  if (settings.voice !== 'pocket' && settings.voice !== 'system' && hasKokoro()) {
+    try {
+      return await kokoro(speech, settings.voice, signal);
+    } catch {
+      signal.throwIfAborted();
+      console.warn('Kokoro indisponível. Usando a voz do sistema.');
+    }
+  }
+  if (voiceAvailable() && settings.voice === 'pocket' && !settings.offline) {
     try {
       return await pocketToWav(speech, signal);
     } catch (error) {

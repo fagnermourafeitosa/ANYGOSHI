@@ -21,7 +21,8 @@ export interface IdleMoment {
 
 /** What an action can do to the body, on top of the posture. */
 export interface IdleBody {
-  /** Adds to a posture value, in the posture's own units. */
+  /** Draw a few particles away from the body, relative to the screen center. */
+  spark(x: number, y: number, amount: number): void;
   add(key: keyof Posture, value: number): void;
   /** Looks somewhere, -1 to 1 like the gaze. */
   look(x: number, y: number): void;

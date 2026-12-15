@@ -134,6 +134,15 @@ export function createLife(file: string, log: (line: string) => void) {
       await Promise.race([Promise.allSettled([...summing]), new Promise(resolve => setTimeout(resolve, ms))]);
     },
 
+    facts: () => memory.facts(),
+    editFact(id: number, text: string | null): void {
+      if (!Number.isSafeInteger(id) || !memory.facts().some(f => f.id === id)) throw Error('Fato inválido.');
+      if (text === null) memory.forgetFact(id);
+      else if (typeof text === 'string' && text.trim() && text.length <= 500) memory.updateFact(id, text.trim());
+      else throw Error('Texto inválido.');
+      onConversationEnd();
+    },
+
     /** A small value kept across runs (for the addons). */
     value: (key: string) => memory.value(key),
     setValue: (key: string, value: unknown) => memory.setValue(key, value),

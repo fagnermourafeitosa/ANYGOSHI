@@ -6,6 +6,14 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { maxRecordingSeconds, Pace, sampleRate } from './voice';
 
+import { existsSync } from 'node:fs';
+import { hasSpeech } from './vad';
+import { meter } from './usage';
+
+const whisper = join(__dirname, '../vendor/whisper');
+const cli = join(whisper, 'build/bin/whisper-cli');
+const model = join(whisper, 'base.bin');
+export const whisperAvailable = () => existsSync(cli) && existsSync(model);
 const execute = promisify(execFile);
 // Built by scripts/build.mjs from src/native/voice.swift.
 const helper = join(__dirname, 'anygoshi-voice');
@@ -30,7 +38,18 @@ export function transcribe(audio: unknown, signal: AbortSignal): Promise<string>
   }
   return withTempDir(async directory => {
     const file = join(directory, 'turn.wav');
+    if (!await hasSpeech(audio)) return '';
     await writeFile(file, Buffer.from(audio), { mode: 0o600 });
+    if (meter.settings().recognition === 'whisper' && whisperAvailable()) {
+      try {
+        const { stdout } = await execute(cli, ['-m', model, '-l', 'pt', '-nt', '-np', '-t', '4', '-f', file], { signal, timeout: 30000 });
+        const text = stdout.trim();
+        if (text && !/^\[.*\]$/.test(text)) return text;
+      } catch (error) {
+        if (signal.aborted) throw error;
+        console.warn('Whisper indisponível, usando a transcrição do Mac.');
+      }
+    }
     const { stdout } = await execute(helper, [file], { signal, timeout: 240_000 });
     return (JSON.parse(stdout) as { transcript: string }).transcript;
   });

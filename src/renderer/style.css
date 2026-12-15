@@ -422,3 +422,25 @@ canvas {
     animation: none;
   }
 }
+
+#preferences { top: 122px; font: bold 12px Nunito; }
+dialog {
+  width: 258px; max-height: 284px; padding: 0 14px 14px; border: 1px solid #51442e;
+  border-radius: 22px; color: #fae9c2; background: #12100c; color-scheme: dark;
+  font: 13px/1.4 Nunito, sans-serif; scrollbar-width: thin;
+}
+dialog::backdrop { background: transparent; }
+dialog header { position: sticky; top: 0; display: flex; align-items: center; gap: 6px; padding: 12px 0 8px; background: #12100c; }
+dialog strong { margin-right: auto; font-size: 17px; }
+dialog p { color: #cabea7; font-size: 12px; margin: 5px 0 9px; }
+#usage { white-space: pre-line; background: #241f15; padding: 8px 10px; border-radius: 10px; font-variant-numeric: tabular-nums; }
+dialog label { display: flex; gap: 6px; align-items: center; min-height: 30px; }
+dialog input, dialog select, dialog button, dialog textarea {
+  font: inherit; color: inherit; background: #272219; border: 1px solid #554831; border-radius: 7px;
+  padding: 3px 7px; accent-color: #efbe4b;
+}
+dialog input:not([type=checkbox]), dialog select { margin-left: auto; width: 116px; box-sizing: border-box; }
+dialog button, dialog summary { cursor: pointer; color: #efbe4b; }
+dialog button[type=submit] { color: #181208; background: #efbe4b; }
+dialog textarea { display: block; width: 100%; box-sizing: border-box; margin: 10px 0 5px; }
+dialog output { color: #ffad89; }

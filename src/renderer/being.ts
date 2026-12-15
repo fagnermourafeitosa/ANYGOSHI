@@ -18,6 +18,10 @@ import { createNoise3D } from 'simplex-noise';
 import { fade, type Mood, moodBaseline } from '../mood';
 import { type Animation, type Gaze, type KnownAnimation, type Posture, postureRanges } from '../voice';
 import { AnimationHost } from './animation-host';
+import { Play, heart } from './company/play';
+import type { Game, Habits } from '../habits';
+import { Touch } from './touch';
+import type { Pointer } from './particles/presence';
 import type { Point } from './particles/shape';
 import type { Particle } from './particles/swarm';
 
@@ -130,6 +134,14 @@ export class Being {
   private readonly animations = new AnimationHost();
   // Life in the silence (idle.ts), and what it was doing when the owner last spoke.
   private readonly idle = new IdleLife();
+  private readonly touch = new Touch();
+  private readonly play = new Play();
+  onPlay?: (game: Game) => void;
+
+  setHabits(habits: Habits): void {
+    this.idle.habits = habits;
+  }
+
   private idleShift: IdleShift = { posture: {} };
   private idleNote?: string;
   // Missing the owner and seeing them again (company/).
@@ -374,6 +386,21 @@ export class Being {
     this.reunion.setLonging(level);
   }
 
+  activate(): void {
+    if (this.activity !== 'idle' || this.focus) return;
+    this.idle.wake();
+  }
+
+  private onTouchStarted(): void {
+    this.idle.wake();
+    this.fire(12);
+  }
+
+  private onCaress(): void {
+    this.throwSparks(0.055, 0);
+    this.fire(22);
+  }
+
   /** The owner came back into view: it wakes, looks at them and lights up. */
   meetOwner(longing: number): void {
     this.idle.wake();
@@ -387,17 +414,42 @@ export class Being {
     if (face) this.face = { ...face, seen: this.time };
   }
 
-  step(dt: number, pointer: Point | undefined, reducedMotion: boolean): void {
+  step(dt: number, pointer: Pointer | undefined, reducedMotion: boolean): void {
     this.time += dt;
     this.mood = fade(this.feeling, this.time - this.feltAt, this.baseline);
     this.arrival = Math.min(1, this.arrival + dt / 1.4);
     const free = this.activity === 'idle' && this.speech === undefined && !this.animations.gesturing && !this.focus;
-    this.idleShift = this.idle.step(dt, this.time, free, this.mood, reducedMotion);
+    const p = this.posture;
+    const playful = free && !reducedMotion && this.compact < 0.1 && this.compactGoal === 0;
+    // Hit-test the visible particles, which trail their spring targets on a fast sweep.
+    const spark = this.idleShift.spark;
+    if (spark && pointer?.pressed && spark.amount > 0.8) {
+      let x = 0, y = 0;
+      for (const point of this.particles.slice(-54)) { x += point.x; y += point.y; }
+      spark.x = x / 54 - this.width / 2;
+      spark.y = y / 54 - this.height / 2;
+    }
+    const caught = this.play.intercept(pointer, spark, this.width / 2, this.height / 2, this.time, playful);
+    this.touch.step(dt, this.time, caught ? undefined : pointer, this.width / 2 + p.x * 59, this.height / 2 + p.y * 59,
+      bodyRadius * p.size, playful, this.mood.close);
+    this.play.step(this.time, this.touch, playful);
+    if (this.play.learned) this.onPlay?.(this.play.learned);
+    if (this.play.flash) this.fire(28);
+    if (this.play.learned === 'firefly') {
+      this.idle.wake();
+      this.throwSparks(0.09, 0);
+    }
+    if (this.touch.contact) this.onTouchStarted();
+    if (this.touch.reward) this.onCaress();
+    // During the chase a hovering pointer should not scare the light away.
+    const following = this.idle.playingWithLight && !this.touch.down;
+    const occupied = this.play.busy || (!following && Boolean(this.touch.gaze));
+    this.idleShift = this.idle.step(dt, this.time, free, this.mood, reducedMotion || occupied);
     this.reunionShift = this.reunion.step(this.time);
     // Shrinking and growing back take about a second.
     this.compact += (this.compactGoal - this.compact) * (reducedMotion ? 1 : 1 - Math.exp(-dt * 4));
     this.ease(dt, reducedMotion);
-    this.look(dt, pointer);
+    this.look(dt, this.idleShift.spark ? undefined : this.touch.gaze);
     this.blink(dt);
 
     const target = this.speech === undefined ? 0 : clamp(this.speech / this.speechLoudest);
@@ -473,9 +525,9 @@ export class Being {
     };
     for (const key of Object.keys(rest) as (keyof Posture)[]) {
       const [low, high] = postureRanges[key];
-      let goal = clamp(this.pose[key] + (shift[key] ?? 0) + (tint[key] ?? 0) + (this.idleShift.posture[key] ?? 0) + (this.reunionShift[key] ?? 0), low, high);
+      let goal = clamp(this.pose[key] + (shift[key] ?? 0) + (tint[key] ?? 0) + (this.idleShift.posture[key] ?? 0) + (this.reunionShift[key] ?? 0) + (this.touch.posture[key] ?? 0) + (this.play.posture[key] ?? 0), low, high);
       if (reducedMotion && (key === 'energy' || key === 'spin' || key === 'bounce' || key === 'pulses')) goal = 0;
-      this.posture[key] = approach(this.posture[key], goal, dt, 0.4);
+      this.posture[key] = approach(this.posture[key], goal, dt, this.touch.gaze?.pressed || this.play.busy ? 0.1 : 0.32);
     }
     this.spinAngle += this.posture.spin * dt;
   }
@@ -566,7 +618,7 @@ export class Being {
       const microY = jitter ? (Math.random() - 0.5) * 0.04 : 0;
       this.lookX = clamp((recentFace ? (0.5 - recentFace.x) * 2.6 : 0) + microX, -1, 1);
       this.lookY = clamp((recentFace ? (recentFace.y - 0.42) * 2.2 : 0) + microY, -1, 1);
-    } else if (this.directedGaze) {
+    } else if (this.directedGaze && this.activity !== 'idle') {
       // Claude chose where to look; small drifts keep it from freezing.
       const [x, y] = gazeTargets[this.directedGaze];
       if (this.untilGlance <= 0) this.untilGlance = 0.5 + Math.random();
@@ -594,17 +646,17 @@ export class Being {
       this.untilGlance = (1.2 + Math.random() * 2.8) * (1 + 0.4 * excited);
     }
     // Hurt, sad or embarrassed, it cannot quite hold the person's eyes.
-    if (!contact && !pondering && !this.directedGaze) {
-      this.lookY = clamp(this.lookY + downcast, -1, 1);
-    }
+    // Never accumulate the mood offset on a stationary target.
+    const targetY = !contact && !pondering && !this.directedGaze
+      ? clamp(this.lookY + downcast, -1, 1) : this.lookY;
 
-    const jump = Math.hypot(this.lookX - this.gazeX, this.lookY - this.gazeY);
+    const jump = Math.hypot(this.lookX - this.gazeX, targetY - this.gazeY);
     // Big eye movements often come with a blink.
     if (jump > 0.6 && this.blinkTime < 0 && Math.random() < dt * 8) this.startBlink();
     this.gazeX = approach(this.gazeX, this.lookX, dt, 0.05 * quickness);
-    this.gazeY = approach(this.gazeY, this.lookY, dt, 0.05 * quickness);
+    this.gazeY = approach(this.gazeY, targetY, dt, 0.05 * quickness);
     this.headX = approach(this.headX, this.lookX, dt, 0.22 * quickness);
-    this.headY = approach(this.headY, this.lookY, dt, 0.22 * quickness);
+    this.headY = approach(this.headY, targetY, dt, 0.22 * quickness);
 
     // Darts: wider while the mind wanders, almost none while holding the person's eyes.
     const focused = contact || (!this.directedGaze && (recentFace !== undefined || this.activity === 'listening'));
@@ -680,7 +732,7 @@ export class Being {
     const placeY = p.y * Math.max(0, this.height / 2 - radiusY - 6) * (1 - room) - this.height * 0.05 * room;
     const centerX = this.width / 2 + placeX + this.headX * 4 + motion.x + lean.x * 5 + sway * 3;
     const centerY = this.height / 2 + placeY + 6 - breath * 1.5 - hop + this.headY * 3 + beat * 5 + motion.y
-      + lean.y * 3 + leanIn * 3 + nod * 4 - perk * 3;
+      + lean.y * 3 + leanIn * 3 + nod * 4 - perk * 3 - 19 * this.play.bounce;
     const tilt = p.tilt * 1.8 + motion.roll + Math.sin(t * 0.5) * 0.06 * p.energy + this.voice * Math.sin(t * 2.1) * 0.05
       + lean.roll * 0.12 + talk * Math.sin(t * 1.3) * 0.05;
     const cos = Math.cos(tilt);
@@ -761,6 +813,9 @@ export class Being {
     const ringCos = Math.cos(ringTurn);
     const ringSin = Math.sin(ringTurn);
 
+    const gift = this.play.heart;
+    const pulse = 1 + 0.075 * Math.max(0, Math.sin(t * 8)) ** 3;
+    const heartY = -108 - 3 * Math.sin(t * 2.2);
     const gather = 0.12 + 0.88 * this.arrival;
     const response = 1 - Math.exp(-14 * dt);
     const glow = Math.max(0.2, 0.6 + 0.6 * p.glow) * motion.glow;
@@ -839,10 +894,27 @@ export class Being {
         }
       }
 
-      const [offsetX, offsetY] = softLimit(
+      let [offsetX, offsetY] = softLimit(
         centerX - this.width / 2 + localX * cos - localY * sin,
         centerY - this.height / 2 + localX * sin + localY * cos,
       );
+      const spark = this.idleShift.spark;
+      if (spark && i >= this.particles.length - 54) {
+        const a = spark.amount;
+        const angle = i * 2.4 + t * 4;
+        const orbit = 1.2 + (i % 11) ** 2 * 0.08;
+        offsetX += (spark.x + orbit * Math.cos(angle) - offsetX) * a;
+        offsetY += (spark.y + orbit * Math.sin(angle) - offsetY) * a;
+        brightness += (1 - brightness) * a;
+        size += (1.45 - size) * a;
+      }
+      if (gift && i >= this.particles.length - heart.length) {
+        const point = heart[this.particles.length - 1 - i];
+        offsetX += (point.x * pulse - offsetX) * gift;
+        offsetY += (point.y * pulse + heartY - offsetY) * gift;
+        brightness += (0.9 - brightness) * gift;
+        size += (1.12 - size) * gift;
+      }
       const k = this.stiffness[i] * gather;
       const damping = 2 * Math.sqrt(k) * (role === 0 ? 0.9 : 0.8);
       particle.vx += (k * (this.width / 2 + offsetX - particle.x) - damping * particle.vx) * dt;

@@ -12,11 +12,14 @@
 import type { Mood } from '../../mood';
 import type { Posture } from '../../voice';
 import { clamp, type IdleAction } from './action';
+import { favorite, period, readHabits, type Habits } from '../../habits';
+import { invitation } from './actions/invitation';
 import { idleActions } from './actions';
 
 /** An action under way, with the random choices made when it started. */
 interface Running {
   action: IdleAction;
+  invitation?: boolean;
   start: number;
   duration: number;
   side: number;
@@ -27,6 +30,7 @@ interface Running {
 /** What the silence does to the body this frame, on top of the posture. */
 export interface IdleShift {
   posture: Partial<Posture>;
+  spark?: { x: number; y: number; amount: number };
   /** Where to look, when an action looks somewhere; -1 to 1 like the gaze. */
   look?: [number, number];
 }
@@ -52,6 +56,16 @@ export class IdleLife {
   private drowsy = 0;
   private waking = false;
   private action?: Running;
+  private previous?: IdleAction;
+  habits: Habits = readHabits(undefined);
+  private invited = -1;
+  private invitationDelay = 9;
+  private checkHour = 0;
+  private hour = new Date().getHours();
+
+  get playingWithLight(): boolean {
+    return this.action?.action.name === 'firefly';
+  }
   private untilNext = gapShortest + Math.random() * (gapLongest - gapShortest);
   private annoyedAt = -10;
   private annoyance = 0;
@@ -76,6 +90,20 @@ export class IdleLife {
       this.drowsy = Math.max(0, this.drowsy - dt / wakeIn);
     }
 
+    // One invitation per time period, after a quiet stretch. Never wake up for it.
+    if (time >= this.checkHour) {
+      this.hour = new Date().getHours();
+      this.checkHour = time + 30;
+    }
+    const slot = period(this.hour);
+    if (!free || still || this.drowsy > 0) this.invitationDelay = 9;
+    else if (!this.action && this.invited !== slot && (this.invitationDelay -= dt) <= 0) {
+      const game = favorite(this.habits, this.hour);
+      this.action = { ...this.start(invitation(game, this.hour), time), invitation: true };
+      this.invited = slot;
+      this.untilNext = gapShortest + Math.random() * (gapLongest - gapShortest);
+    }
+
     // Now and then, a small action of its own.
     if (free && !still && !this.action && (this.untilNext -= dt) <= 0) {
       const pace = (1 - 0.35 * excited) * (1 + 1.5 * this.drowsy);
@@ -84,10 +112,11 @@ export class IdleLife {
       const nothing = nothingChance + 0.4 * this.drowsy - 0.15 * Math.max(0, excited);
       if (Math.random() >= nothing) this.action = this.choose(time, mood);
     }
-    if (this.action && (!free || time - this.action.start >= this.action.duration)) this.action = undefined;
+    if (this.action && (still || !free || time - this.action.start >= this.action.duration)) this.action = undefined;
 
     const posture: Partial<Posture> = {};
     const add = (key: keyof Posture, value: number) => { posture[key] = (posture[key] ?? 0) + value; };
+    let spark: IdleShift['spark'];
     let look: [number, number] | undefined;
 
     const running = this.action;
@@ -95,7 +124,7 @@ export class IdleLife {
       const elapsed = time - running.start;
       running.action.play(
         { progress: elapsed / running.duration, elapsed, side: running.side, reach: running.reach, free: running.free },
-        { add, look: (x, y) => { look = [clamp(x, -1, 1), clamp(y, -1, 1)]; } },
+        { add, spark: (x, y, amount) => { spark = { x, y, amount }; }, look: (x, y) => { look = [clamp(x, -1, 1), clamp(y, -1, 1)]; } },
       );
     }
 
@@ -120,7 +149,7 @@ export class IdleLife {
       add('size', 0.04 * amount);
       add('eyeSmile', -0.3 * amount);
     }
-    return { posture, look };
+    return { posture, look, spark };
   }
 
   /**
@@ -137,9 +166,9 @@ export class IdleLife {
     } else if (quietMinutes >= 2) {
       parts.push(`it had been quiet for ${quietMinutes} minutes`);
     }
-    if (this.action) parts.push(`you were ${this.action.action.doing} when the owner spoke`);
+    if (this.action && !this.action.invitation) parts.push(`you were ${this.action.action.doing} when the owner spoke`);
 
-    const busy = this.action !== undefined || this.drowsy > 0.35;
+    const busy = (this.action !== undefined && !this.action.invitation) || this.drowsy > 0.35;
     if (busy) {
       // Fond of the owner, it barely minds; low, it minds more. Never much.
       this.annoyance = clamp((0.5 + 0.3 * Math.max(0, -happy)) * (1 - 0.6 * Math.max(0, close)) * (1 - 0.4 * Math.max(0, happy)), 0.1, 0.8);
@@ -169,11 +198,16 @@ export class IdleLife {
 
   /** Picks an action by weight; the mood and the drowsiness set the weights. */
   private choose(time: number, mood: Mood): Running | undefined {
-    const weights = this.actions.map(action => Math.max(0, action.weight(mood, this.drowsy) || 0));
+    const weights = this.actions.map(action => action === this.previous && this.actions.length > 1 ? 0 : Math.max(0, action.weight(mood, this.drowsy) || 0));
     const total = weights.reduce((sum, weight) => sum + weight, 0);
     if (total <= 0) return undefined;
     let pick = Math.random() * total;
     const action = this.actions[weights.findIndex(weight => (pick -= weight) < 0)] ?? this.actions[0];
+    return this.start(action, time);
+  }
+
+  private start(action: IdleAction, time: number): Running {
+    this.previous = action;
     const [shortest, longest] = action.duration;
     const side = Math.random() < 0.5 ? -1 : 1;
     return {

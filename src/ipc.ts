@@ -1,6 +1,7 @@
 // Contract between the main process and the renderer. The preload script exposes
 // `AnygoshiBridge` as `window.anygoshi`; the main process handles each channel.
 import type { PortraitFrameId } from './portrait-frames';
+import type { Game, Habits } from './habits';
 import type { Mood } from './mood';
 
 /** What the addons show: whether one holds the conversation, and each one's state. */
@@ -10,7 +11,15 @@ export interface AddonView {
 }
 import type { EarlyReply, KnownAnimation, VoiceTurn } from './voice';
 
+import type { Settings, createMeter } from './usage';
+import type { Fact } from './memory/store';
+export type Preferences = { kokoro: boolean; whisper: boolean; settings: Settings; stats: ReturnType<ReturnType<typeof createMeter>['totals']>; facts: Fact[] };
 export const channels = {
+  habits: 'company:habits',
+  play: 'company:play',
+  preferences: 'app:preferences',
+  saveSettings: 'app:save-settings',
+  editFact: 'memory:edit-fact',
   sceneReady: 'scene:ready',
   segment: 'segment:foreground',
   portraitFrame: 'portrait:frame',
@@ -37,6 +46,11 @@ export const channels = {
 } as const;
 
 export interface AnygoshiBridge {
+  habits(): Promise<Habits>;
+  play(game: Game): Promise<Habits>;
+  preferences(): Promise<Preferences>;
+  saveSettings(settings: Settings): Promise<Preferences>;
+  editFact(id: number, text: string | null): Promise<Preferences>;
   /** Tells the main process the first frame is painted, so the window can appear. */
   sceneReady(): void;
   /** Runs U²-Net on a 320×320 RGBA image and resolves with one alpha byte per pixel. */
@@ -67,11 +81,7 @@ export interface AnygoshiBridge {
   debugMode(): Promise<boolean>;
   /** Starts a new conversation; the one before goes into the long memory. Resolves with the resting mood. */
   resetConversation(): Promise<Mood>;
-  /**
-   * Anygoshi speaks first, greeting the owner who came into view; with a camera
-   * `photo` (JPEG) the first time it sees them after opening.
-   */
-  greet(before?: string, photo?: Uint8Array): Promise<VoiceTurn>;
+  greet(): Promise<VoiceTurn>;
   /** The owner asked for a photo: Anygoshi sees the camera photo (JPEG) with their `words`. */
   look(photo: Uint8Array, words: string): Promise<VoiceTurn>;
   /** The camera sees the owner. Resolves with how much it missed them when this is a reunion. */

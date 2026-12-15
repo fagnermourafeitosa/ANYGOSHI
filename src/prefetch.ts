@@ -23,7 +23,8 @@ export function createPrefetch(
     startSpeech(speech: string): void {
       let previous: Promise<unknown> = Promise.resolve();
       for (const sentence of sentences(speech)) {
-        if (voices.has(sentence)) continue;
+        const started = voices.get(sentence);
+        if (started) { previous = started; continue; }
         // One at a time: the local voice is fastest on one request, and the first is needed first.
         const voice = previous.catch(() => undefined).then(() => synthesize(sentence));
         voice.catch(() => undefined);

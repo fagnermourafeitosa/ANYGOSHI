@@ -1,7 +1,8 @@
 import './style.css';
-import { CameraDenied, watchFace } from './camera';
+import { bindPreferences } from './preferences';
+import { CameraDenied, bindCamera } from './camera';
 import { Display } from './display';
-import { bindShortcuts, trackPointer } from './input';
+import { bindDesktopActivation, bindShortcuts, bindSurface } from './input';
 import { font } from './particles/composition';
 import { drawSwarm } from './particles/render';
 import { startDebug } from './debug';
@@ -32,29 +33,37 @@ async function start(): Promise<void> {
   }
   resize();
 
-  const pointer = trackPointer(canvas, display);
+  bindSurface(canvas, display.swarm.width, display.swarm.height, display);
   bindShortcuts(display);
-  const { notify, speakFirst } = bindVoiceControl(display);
+  const { notify, speakFirst, configure } = bindVoiceControl(display);
   const ownerSeen = bindCompany(display, speakFirst);
   const paintAddons = bindAddonViews(display, document.querySelector<HTMLElement>('.addons')!);
   if (await window.anygoshi.debugMode()) startDebug(() => display.state);
   display.showBeing();
-  watchFace(face => {
+  void display.bindHabits().catch(() => console.warn('Hábitos indisponíveis.'));
+  const camera = bindCamera(face => {
     display.see(face);
     ownerSeen(face !== undefined);
-  }).catch(error => {
+  }, error => {
     console.warn('Câmera indisponível.', error);
     if (error instanceof CameraDenied) notify('Permita a câmera nos Ajustes do Mac para eu te olhar.');
   });
+  await bindPreferences(settings => {
+    configure(settings);
+    camera.setEnabled(settings.camera);
+  });
   setInterval(() => display.tick(), 250);
-  document.addEventListener('visibilitychange', () => display.tick());
+  bindDesktopActivation({
+    activate() { display.activate(); camera.setActive(true); },
+    deactivate() { camera.setActive(false); display.deactivate(); },
+  });
 
   let previous = performance.now();
   function frame(now: number): void {
     if (canvas.width !== Math.round(canvas.clientWidth * devicePixelRatio)) resize();
     const dt = Math.max(0, Math.min(0.05, (now - previous) / 1000));
     previous = now;
-    display.step(dt, pointer(), reducedMotion.matches);
+    display.step(dt, reducedMotion.matches);
     drawSwarm(context, display.swarm, display.presence.breath, now / 1000);
     if (display.showingBeing) paintAddons(context, display.swarm.width);
     requestAnimationFrame(frame);

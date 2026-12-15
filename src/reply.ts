@@ -15,6 +15,7 @@ import { z } from 'zod';
 // The system prompt: who Anygoshi is, how its body works and how to write the
 // animation code that moves it. Its example animations are also what the body
 // runs when Claude calls one by name (see animations.ts).
+import { meter } from './usage';
 import basePrompt from './prompt.md';
 import { addonInstructions, addonReplyField } from './addons';
 import { factKinds } from './memory/store';
@@ -22,7 +23,7 @@ import { factKinds } from './memory/store';
 import devInstructions from './dev-prompt.md';
 import { devTools } from './dev-tools';
 import { type Mood, MoodState, moodNames } from './mood';
-import { defaultColor, type EarlyReply, forms, gazes, parseColor, postureRanges, VoiceReply } from './voice';
+import { sentences, defaultColor, type EarlyReply, forms, gazes, parseColor, postureRanges, VoiceReply } from './voice';
 
 export const model = 'claude-haiku-5-5';
 // Store the key with: security add-generic-password -U -s anygoshi -a anthropic -w
@@ -90,7 +91,13 @@ const replySchema = z.object({
 });
 
 // The prompt, with what Claude must know about the addons.
-const instructions = `${basePrompt}\n\n# Addons\nSmall skills the owner added. Fill their fields of the reply only as described:\n${addonInstructions}`;
+// The renderer keeps the implementation. Send the motion catalog, not the
+// executable library or the long demonstration conversations.
+export const compactPrompt = basePrompt.split('<examples>')[0].replace(
+  /<animation name="([a-z_]+)">\n([\s\S]*?)<\/animation>/g,
+  (_, name: string, body: string) => name + ': ' + (body.match(/^Looks like: (.+)$/m)?.[1] ?? name),
+);
+const instructions = `${compactPrompt}\n\n# Addons\nSmall skills the owner added. Fill their fields of the reply only as described:\n${addonInstructions}`;
 
 const clock = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeStyle: 'short' });
 
@@ -98,6 +105,15 @@ const clock = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeStyle: '
  * The early part of a reply from the JSON streamed so far, once the moments
  * have started (every field before them is then complete), or undefined.
  */
+export function firstSentence(snapshot: string): string | undefined {
+  const raw = /"speech"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(snapshot)?.[1];
+  if (!raw) return;
+  try {
+    const chunks = sentences(JSON.parse('"' + raw + '"'));
+    if (chunks.length > 1) return chunks[0];
+  } catch { /* An escape sequence can straddle two packets. */ }
+}
+
 export function earlyReply(snapshot: string): EarlyReply | undefined {
   if (!/"moments"\s*:/.test(snapshot)) return undefined;
   const field = (name: string) => {
@@ -119,7 +135,7 @@ export interface Conversation {
    * the speech and the picture are known.
    * `photo`: a JPEG from the camera that Anygoshi sees with the words.
    */
-  reply(transcript: string, signal: AbortSignal, before?: string, onEarly?: (early: EarlyReply) => void, photo?: Uint8Array): Promise<{ reply: VoiceReply; mood: Mood }>;
+  reply(transcript: string, signal: AbortSignal, before?: string, onEarly?: (early: EarlyReply) => void, photo?: Uint8Array, onSentence?: (text: string) => void): Promise<{ reply: VoiceReply; mood: Mood }>;
   /** Forgets everything said so far. */
   reset(): void;
 }
@@ -155,7 +171,7 @@ export interface Remembering {
 
 // A turn in dev mode may look things up a few times before answering; on the
 // last round the tools are switched off, so it answers with what it found.
-const maxToolRounds = 6;
+const maxToolRounds = 3;
 
 /**
  * A conversation. Normal mode has no tools. Dev mode is another conversation, with
@@ -165,12 +181,23 @@ const maxToolRounds = 6;
 export function createConversation(self: Self, dev?: DevMode, remembering?: Remembering): Conversation {
   // Created on first use, so the app opens even before a key is stored.
   let client: Anthropic | undefined;
+  let turns = 0;
+  let recent: string[] = [];
+  let continuity = '';
   const history: Anthropic.Beta.BetaMessageParam[] = [];
   const system = dev ? `${instructions}\n\n${devInstructions}` : instructions;
 
   return {
-    async reply(transcript, signal, before, onEarly, photo) {
-      client ??= new Anthropic({ apiKey: await apiKey() });
+    async reply(transcript, signal, before, onEarly, photo, onSentence) {
+      meter.check();
+      // Start a fresh prefix rather than modifying a signed chain. Keep the
+      // last two spoken exchanges without buying a separate summary.
+      if (turns >= (dev ? 8 : 16)) {
+        continuity = recent.join('\n');
+        history.length = 0;
+        turns = 0;
+      }
+      client ??= new Anthropic({ maxRetries: 0, apiKey: await apiKey() });
       const { mood, color } = self;
       // The long memory: all of it when a conversation starts, then what the words bring back.
       const remembered = remembering ? [
@@ -179,12 +206,13 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
         remembering.remind(transcript),
       ].filter(Boolean).map(note => `${note}\n`).join('') : '';
       const words = `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ', your original gold' : ''}]\n${remembered}${before ? `[before the owner spoke: ${before}]\n` : ''}${transcript}`;
+      const context = continuity ? '[recent dialogue for context]\n' + continuity + '\n[current turn]\n' + words : words;
       const turn: Anthropic.Beta.BetaMessageParam = {
         role: 'user',
         content: photo ? [
           { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: Buffer.from(photo).toString('base64') } },
-          { type: 'text', text: words },
-        ] : words,
+          { type: 'text', text: context },
+        ] : context,
       };
       // This turn's exchanges: the owner's words, then any tool calls and their results.
       const exchange: Anthropic.Beta.BetaMessageParam[] = [turn];
@@ -193,25 +221,33 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
       for (let round = 0; ; round++) {
         const answerNow = round >= maxToolRounds || wrote;
         // Streamed, so the voice and the picture can start before the moments are written.
+        const account = meter.reserve(dev ? 'dev' : 'chat');
         const stream = client.beta.messages.stream({
           model,
           max_tokens: dev ? 16_000 : 8_000,
           system,
           messages: [...history, ...exchange],
           ...(dev ? { tools: devTools, ...(answerNow ? { tool_choice: { type: 'none' as const } } : {}) } : {}),
-          // Caches the whole conversation so far; each turn only pays for what is new.
+          // Request prefix caching. Actual reads and writes are counted from the response.
           cache_control: { type: 'ephemeral' },
           output_config: { effort: dev ? 'medium' : 'low', format: betaZodOutputFormat(replySchema) },
         }, { signal });
         let told = false;
+        let startedSpeech = false;
         stream.on('text', (_, snapshot) => {
           if (told || !onEarly) return;
+          // Start local generation as soon as a stable first chunk is available.
+          if (!startedSpeech && onSentence && !dev) {
+            const first = firstSentence(snapshot);
+            if (first) { onSentence(first); startedSpeech = true; }
+          }
           const early = earlyReply(snapshot);
           if (!early) return;
           told = true;
           onEarly(early);
         });
         const response = await stream.finalMessage();
+        account(response.usage);
 
         if (response.stop_reason === 'refusal') throw new Error('O Claude recusou responder.');
         exchange.push({ role: 'assistant', content: response.content });
@@ -236,18 +272,24 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
         // to it. What stays is that there was one, and what Anygoshi said; its
         // thinking goes too, since it was bound to the turn with the photo.
         if (photo) {
-          history.push({ role: 'user', content: `${words}\n[the photo was seen then and is no longer shown]` },
+          history.push({ role: 'user', content: `${context}\n[the photo was seen then and is no longer shown]` },
             ...exchange.slice(1).map((message): Anthropic.Beta.BetaMessageParam => message.role === 'assistant' && Array.isArray(message.content)
               ? { role: 'assistant', content: message.content.filter(block => block.type !== 'thinking' && block.type !== 'redacted_thinking') }
               : message));
         } else {
           history.push(...exchange);
         }
+        turns++;
+        continuity = '';
+        recent = [...recent.slice(-1), 'Owner: ' + (photo ? '[photo]' : transcript.slice(0, 600)) + '\nYou: ' + parsed.speech.slice(0, 600)];
         self.color = parseColor(parsed.color) ?? self.color;
         return { reply: parsed, mood: mood.apply(parsed.mood) };
       }
     },
     reset() {
+      turns = 0;
+      recent = [];
+      continuity = '';
       history.length = 0;
     },
   };

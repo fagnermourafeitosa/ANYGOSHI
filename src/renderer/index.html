@@ -24,11 +24,31 @@
           <button id="dev-button" class="dev-button" type="button" aria-pressed="false" aria-label="Modo dev desligado. Clique para ligar" title="Modo dev desligado. Clique para ligar">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
+          <button class="dev-button" id="preferences" aria-label="Ajustes" title="Ajustes (⌘,)">•••</button>
         </main>
       </div>
       <div class="drawer">
         <p class="ticker" role="status"><span id="voice-status"></span></p>
       </div>
     </div>
+    <dialog aria-label="Ajustes">
+      <form>
+        <header><strong>Ajustes</strong><button type="button">Fechar</button><button type="submit">Salvar</button></header>
+        <p id="usage"></p>
+        <label>Chamadas por dia <input type="number" name="limit" min="0" max="10000" required></label>
+        <label><input type="checkbox" name="offline"> Só recursos locais</label>
+        <label><input type="checkbox" name="camera"> Permitir câmera</label>
+        <label>Voz <select name="voice"><optgroup label="Kokoro"><option value="alex">Alex</option><option value="dora">Dora</option><option value="santa">Santa</option></optgroup><option value="pocket">Pocket TTS</option><option value="system">Luciana</option></select></label>
+        <label>Transcrição <select name="recognition"><option value="apple">Mac</option><option value="whisper">Whisper</option></select></label>
+        <label><input type="checkbox" name="interrupt"> Interromper com a voz</label>
+        <label>Ativação <input name="wake" placeholder="Opcional" maxlength="40"></label>
+        <p>Com ativação, o microfone fica aberto até você silenciar. Comece cada pedido com a palavra escolhida.</p>
+        <details><summary>Memória</summary>
+          <p>As alterações nos fatos são imediatas. Os resumos antigos permanecem.</p>
+          <div id="facts"></div>
+        </details>
+        <output role="alert"></output>
+      </form>
+    </dialog>
   </body>
 </html>

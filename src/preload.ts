@@ -3,6 +3,11 @@ import { AnygoshiBridge, channels } from './ipc';
 import type { EarlyReply } from './voice';
 
 const bridge: AnygoshiBridge = {
+  habits: () => ipcRenderer.invoke(channels.habits),
+  play: game => ipcRenderer.invoke(channels.play, game),
+  preferences: () => ipcRenderer.invoke(channels.preferences),
+  saveSettings: settings => ipcRenderer.invoke(channels.saveSettings, settings),
+  editFact: (id, text) => ipcRenderer.invoke(channels.editFact, id, text),
   sceneReady: () => ipcRenderer.send(channels.sceneReady),
   segmentForeground: pixels => ipcRenderer.invoke(channels.segment, pixels),
   loadPortraitFrame: id => ipcRenderer.invoke(channels.portraitFrame, id),
@@ -23,7 +28,7 @@ const bridge: AnygoshiBridge = {
   addonView: () => ipcRenderer.invoke(channels.addonView),
   addonInput: (name, input) => ipcRenderer.invoke(channels.addonInput, name, input),
   onAddonView: listener => { ipcRenderer.on(channels.addonView, (_, view) => listener(view)); },
-  greet: (before, photo) => ipcRenderer.invoke(channels.greet, before, photo),
+  greet: () => ipcRenderer.invoke(channels.greet),
   look: (photo, words) => ipcRenderer.invoke(channels.look, photo, words),
   ownerHere: () => ipcRenderer.invoke(channels.ownerHere),
   onLonging: listener => { ipcRenderer.on(channels.longing, (_, level: number) => listener(level)); },

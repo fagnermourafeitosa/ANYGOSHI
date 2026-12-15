@@ -6,17 +6,20 @@ import type { Mood } from '../mood';
 import { Activity, Being, SeenFace } from './being';
 import { Content } from './particles/composition';
 import { Foreground, prepareForeground } from './particles/foreground';
-import { Pointer, Presence } from './particles/presence';
+import type { AnygoshiTriggers, SurfacePoint } from '../triggers';
+import { SurfaceInput } from './surface-input';
+import { Presence } from './particles/presence';
 import { Swarm } from './particles/swarm';
 import { Face, FaceTones, loadFrame, overlays, registerFrame, Tone, toneKey } from './portrait';
 
 export const displaySize = 294;
 const particleCount = 4200;
 
-export class Display {
+export class Display implements AnygoshiTriggers {
   readonly swarm = new Swarm(displaySize, displaySize, particleCount);
   readonly presence = new Presence();
   readonly being = new Being(this.swarm.particles, displaySize, displaySize);
+  private readonly input = new SurfaceInput();
   private beingVisible = false;
   private clockVisible = true;
   private clockText = '';
@@ -27,6 +30,26 @@ export class Display {
   private portrait?: { neutral: Foreground; tones: FaceTones };
 
   constructor(private readonly announce: (label: string) => void) {}
+
+  async bindHabits(): Promise<void> {
+    this.being.setHabits(await window.anygoshi.habits());
+    this.being.onPlay = game => {
+      void window.anygoshi.play(game).then(habits => this.being.setHabits(habits))
+        .catch(() => console.warn('Não foi possível guardar a preferência.'));
+    };
+  }
+
+  activate(): void {
+    this.tick();
+    if (this.beingVisible) this.being.activate();
+  }
+
+  deactivate(): void { this.input.cancel(); }
+  beginTouch(point: SurfacePoint): void { this.input.beginTouch(point); }
+  moveTouch(point: SurfacePoint): void { this.input.moveTouch(point); }
+  endTouch(): void { this.input.endTouch(); }
+  aimAt(point: SurfacePoint): void { this.input.aimAt(point); }
+  clearAim(): void { this.input.clearAim(); }
 
   get showingClock(): boolean {
     return this.clockVisible;
@@ -279,7 +302,9 @@ export class Display {
     this.being.see(face);
   }
 
-  step(dt: number, pointer: Pointer | undefined, reducedMotion: boolean): void {
+  step(dt: number, reducedMotion: boolean): void {
+    if (dt <= 0) return;
+    const pointer = this.input.sample();
     if (this.beingVisible) {
       const steps = Math.ceil(dt * 60);
       for (let i = 0; i < steps; i++) this.being.step(dt / steps, pointer, reducedMotion);

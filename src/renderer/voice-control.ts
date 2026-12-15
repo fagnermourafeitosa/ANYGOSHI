@@ -1,5 +1,5 @@
 // The voice controls. The microphone listens all the time: each utterance, cut
-// at a two-second pause, goes to the main process for the transcript and Claude's
+// at a brief pause, goes to the main process for the transcript and Claude's
 // reply, which is spoken while playing Claude's score: postures, gazes, forms and
 // the animations Claude wrote, timed to the words. One turn at a time: while a
 // turn runs, nothing new is heard. The mute button stops listening, and so do
@@ -140,6 +140,7 @@ export interface VoiceControl {
    * Anygoshi speaks first, greeting the owner. False when the moment is not
    * free: muted, the owner talking, or a turn already running.
    */
+  configure(settings: import('../usage').Settings): void;
   speakFirst(): boolean;
 }
 
@@ -185,6 +186,23 @@ export function bindVoiceControl(display: Display): VoiceControl {
     microphone.title = label;
   }
 
+  let playback: AbortController | undefined;
+  let pending: ArrayBuffer | undefined;
+  let interrupt = false;
+  let wake = false;
+  function configure(settings: import('../usage').Settings): void {
+    interrupt = settings.interrupt;
+    wake = Boolean(settings.wake);
+    if (wake && mutedByQuiet) setMuted(false);
+    waitForQuiet();
+  }
+  document.addEventListener('keydown', event => {
+    if (event.code === 'Space' && playback && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      playback.abort();
+    }
+  }, true);
+
   /**
    * Speaks a reply that may still be being written. The speech, the picture and
    * the emoji come first (`early`): the voice starts with the first sentence
@@ -192,6 +210,8 @@ export function bindVoiceControl(display: Display): VoiceControl {
    * often after the voice started; the body catches up when they arrive.
    */
   async function speak(early: EarlyReply, full: Promise<VoiceReply | undefined>, keepShown = false): Promise<void> {
+    const controller = playback = new AbortController();
+    const { signal } = controller;
     const pieces = sentences(early.speech);
     // Asked for in order; the main process started them as soon as the speech was known.
     const voices = pieces.map(piece => window.anygoshi.synthesize(piece));
@@ -293,6 +313,8 @@ export function bindVoiceControl(display: Display): VoiceControl {
     });
     const reveal = text.reveal(early.speech);
     const first = await voices[0];
+    if (signal.aborted) { display.setActivity('idle'); return; }
+    if (interrupt && !muted) listener.release();
     display.setActivity('speaking');
     device.classList.add('speaking');
     try {
@@ -300,7 +322,10 @@ export function bindVoiceControl(display: Display): VoiceControl {
         const bytes = index === 0 ? first : await voices[index];
         const start = from[index];
         const end = from[index + 1] ?? 1;
-        await playSpeech(bytes, (level, local) => {
+        if (signal.aborted) break;
+        const { happy, excited } = display.state.mood;
+        const rate = 1 + 0.055 * excited + 0.025 * happy + (/[!?]$/.test(pieces[index]) ? 0.018 : 0);
+        await playSpeech(bytes, signal, rate, (level, local) => {
           const progress = start + (end - start) * local;
           catchUp(progress);
           display.setSpeech(level);
@@ -308,14 +333,20 @@ export function bindVoiceControl(display: Display): VoiceControl {
         });
       }
     } finally {
+      display.setSpeech(undefined);
       device.classList.remove('speaking');
-      display.setActivity('idle');
+      display.setActivity(hearing ? 'listening' : 'idle');
     }
     // The voice can end before the moments are written: they still play, at the end.
     await replied;
-    while (next < moments.length) {
+    while (!signal.aborted && next < moments.length) {
       catchUp(1);
       if (next < moments.length) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (signal.aborted) {
+      if (shape !== 'body' && !held) display.showBeing();
+      text.close();
+      return;
     }
     // A form the owner asked for stays; one shown along the way returns to the body once it was seen.
     const whole = reply as VoiceReply | undefined;
@@ -412,6 +443,8 @@ export function bindVoiceControl(display: Display): VoiceControl {
       const full = outcome.then(done => 'result' in done ? done.result.reply : undefined);
       const speaking = first ? speak(first, full, photoShown) : undefined;
 
+      // Attach an error handler before waiting for the rest of a long answer.
+      speaking?.catch(() => undefined);
       const done = await outcome;
       if ('error' in done) {
         if (!speaking) throw done.error;
@@ -445,15 +478,26 @@ export function bindVoiceControl(display: Display): VoiceControl {
       if (speaking) await speaking;
     } catch (error) {
       display.setActivity('idle');
-      notify('Não foi possível processar a fala.');
+      // A failing synthesizer cannot speak its own error.
+      if (!playback) notify('Não foi possível processar a fala.');
+      else text.close();
       console.warn('Falha no turno de voz.', error);
     } finally {
       onEarly = undefined;
+      playback = undefined;
       photoShown = false;
       turnRunning = false;
       reset.disabled = false;
-      listener.release();
+      if (!hearing) listener.release();
+      else display.setActivity('listening');
       waitForQuiet();
+      if (pending) {
+        const wav = pending;
+        pending = undefined;
+        void turn(wav);
+        return;
+      }
+      if (hearing) return;
       if (notes.length) announceNext();
       else sayNext();
     }
@@ -474,6 +518,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
 
   const listener = new VoiceListener({
     onSpeechStart() {
+      if (turnRunning && interrupt) playback?.abort();
       hearing = true;
       window.clearTimeout(quietTimer);
       if (!held && !display.showingBeing) display.showBeing();
@@ -484,10 +529,12 @@ export function bindVoiceControl(display: Display): VoiceControl {
     onUtterance(wav) {
       hearing = false;
       display.hear(undefined);
-      void turn(wav);
+      if (turnRunning) { pending = wav; listener.hold(); }
+      else void turn(wav);
     },
     onDiscard() {
       hearing = false;
+      waitForQuiet();
       setTimeout(sayNext, 0);
       // Not a turn after all: what it was doing is no longer news.
       display.takeIdleNote();
@@ -500,6 +547,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
   async function listen(): Promise<void> {
     try {
       if (!await window.anygoshi.requestMicrophone()) throw new DOMException('', 'NotAllowedError');
+      if (muted) return;
       await listener.start();
       if (turnRunning) listener.hold();
     } catch (error) {
@@ -516,6 +564,8 @@ export function bindVoiceControl(display: Display): VoiceControl {
     showMuted();
     window.clearTimeout(quietTimer);
     if (muted) {
+      hearing = false;
+      pending = undefined;
       void listener.stop();
       display.hear(undefined);
       if (!turnRunning) display.setActivity('idle');
@@ -529,7 +579,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
   /** After a quiet while with nothing heard or said, the microphone closes by itself. */
   function waitForQuiet(): void {
     window.clearTimeout(quietTimer);
-    if (muted) return;
+    if (muted || wake) return;
     quietTimer = window.setTimeout(() => {
       if (muted || hearing || turnRunning) return waitForQuiet();
       setMuted(true);
@@ -583,21 +633,18 @@ export function bindVoiceControl(display: Display): VoiceControl {
     if (!display.showingBeing) display.showBeing();
     display.relax();
     display.forgetAnimations();
+    display.learnAnimations((await window.anygoshi.remembered()).animations);
     display.setBaseline(baseline);
     display.setMood(baseline);
     notify('Conversa nova.');
   });
 
-  /** Greets the owner unasked; `look`: with a camera photo, the first time it sees them. */
-  function speakFirst(look = false): boolean {
-    if (muted && mutedByQuiet) setMuted(false);
-    if (muted || hearing || turnRunning) return false;
-    void runTurn(async () => {
-      const before = display.takeIdleNote();
-      const photo = look ? await takePhoto().catch(error => console.warn('Falha ao tirar a foto.', error)) : undefined;
-      return window.anygoshi.greet(before, photo?.jpeg);
-    });
+  /** Local greeting without a photo. */
+  function speakFirst(): boolean {
+    if (muted && mutedByQuiet && !display.focused) setMuted(false);
+    if (muted || hearing || turnRunning || display.focused || document.querySelector('dialog[open]')) return false;
+    void runTurn(() => window.anygoshi.greet());
     return true;
   }
-  return { notify, speakFirst };
+  return { notify, speakFirst, configure };
 }

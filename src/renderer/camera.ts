@@ -1,7 +1,7 @@
 // Where the person is: the camera, read a few times a second by the macOS face
 // detector (Chromium's FaceDetector, enabled by the main process). Only the
 // position of the largest face is used. A frame leaves this module only as a
-// photo the owner asked for, or when they turn Anygoshi's hearing back on.
+// photo the owner asked for, never for a greeting.
 import type { SeenFace } from './being';
 import { framePortrait } from './photo-framing';
 
@@ -12,67 +12,101 @@ declare class FaceDetector {
 
 const intervalMs = 150;
 
-/**
- * Calls `onFace` with the face's position, or undefined when nobody is in view.
- * Resolves with a function that stops the camera. Rejects with `CameraDenied`
- * when macOS does not let the app use the camera.
- */
 export class CameraDenied extends Error {}
 
-export async function watchFace(onFace: (face: SeenFace | undefined) => void): Promise<() => void> {
-  if (!('FaceDetector' in window)) throw new Error('Detector de rosto indisponível.');
-  if (!await window.anygoshi.requestCamera()) throw new CameraDenied('Câmera bloqueada pelo macOS.');
-  const stream = await navigator.mediaDevices.getUserMedia({
-    video: { width: 320, height: 240, frameRate: 15 },
-  });
+let session: AbortController | undefined;
+const focused = () => !document.hidden && document.hasFocus();
+
+// Both tracking and photos belong to the current uninterrupted period of focus.
+export function bindCamera(onFace: (face?: SeenFace) => void, onError: (error: unknown) => void) {
+  let enabled = false;
+  let active = false;
+  function stop(): void {
+    session?.abort();
+    session = undefined;
+    onFace(undefined);
+  }
+  function sync(): void {
+    if (!enabled || !active || !focused()) return stop();
+    if (session) return;
+    session = new AbortController();
+    const { signal } = session;
+    void watchFace(signal, onFace).catch(error => {
+      if (!signal.aborted) onError(error);
+    });
+  }
+  return {
+    setEnabled(value: boolean) { enabled = value; sync(); },
+    setActive(value: boolean) { active = value; sync(); },
+  };
+}
+
+async function openVideo(signal: AbortSignal, constraints: MediaTrackConstraints) {
+  signal.throwIfAborted();
+  const allowed = await window.anygoshi.requestCamera();
+  signal.throwIfAborted();
+  if (!focused() || !allowed) throw new CameraDenied('Câmera indisponível.');
+  const stream = await navigator.mediaDevices.getUserMedia({ video: constraints });
   const video = document.createElement('video');
-  video.muted = true;
-  video.playsInline = true;
-  video.srcObject = stream;
-  // Without permission macOS opens the camera but never sends a frame.
-  await Promise.race([
-    video.play(),
-    new Promise((_, reject) => setTimeout(() => reject(new CameraDenied('A câmera não enviou imagem.')), 5_000)),
-  ]).catch(error => {
+  function close(): void {
+    signal.removeEventListener('abort', close);
     for (const track of stream.getTracks()) track.stop();
+    video.srcObject = null;
+  }
+  signal.addEventListener('abort', close, { once: true });
+  let timeout: number | undefined;
+  try {
+    // getUserMedia may resolve after blur or after a later focus session starts.
+    signal.throwIfAborted();
+    if (!focused()) throw new CameraDenied('Janela inativa.');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    await Promise.race([
+      video.play(),
+      new Promise<never>((_, reject) => {
+        timeout = window.setTimeout(() => reject(new CameraDenied('A câmera não enviou imagem.')), 5000);
+      }),
+    ]);
+    signal.throwIfAborted();
+    return { video, close };
+  } catch (error) {
+    close();
     throw error;
-  });
-  console.info('Câmera ligada para seguir o rosto.');
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
 
+async function watchFace(signal: AbortSignal, onFace: (face?: SeenFace) => void): Promise<void> {
+  if (!('FaceDetector' in window)) throw new Error('Detector de rosto indisponível.');
   const detector = new FaceDetector({ fastMode: true, maxDetectedFaces: 3 });
-  let stopped = false;
+  const { video } = await openVideo(signal, { width: 320, height: 240, frameRate: 15 });
   let timer: number | undefined;
-
+  signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true });
   async function detect(): Promise<void> {
-    if (stopped) return;
-    if (!document.hidden && video.videoWidth) {
+    if (signal.aborted) return;
+    if (focused() && video.videoWidth) {
       try {
         const faces = await detector.detect(video);
+        if (signal.aborted || !focused()) return;
         const largest = faces.reduce<typeof faces[number] | undefined>(
           (best, face) => !best || face.boundingBox.width > best.boundingBox.width ? face : best, undefined);
-        if (largest) {
+        if (largest && largest.boundingBox.width >= video.videoWidth * 0.12) {
           const { x, y, width, height } = largest.boundingBox;
           onFace({
             x: (x + width / 2) / video.videoWidth,
             y: (y + height / 2) / video.videoHeight,
             size: width / video.videoWidth,
           });
-        } else {
-          onFace(undefined);
-        }
+        } else onFace(undefined);
       } catch (error) {
-        console.warn('Falha ao procurar o rosto.', error);
+        if (!signal.aborted) console.warn('Falha ao procurar o rosto.', error);
       }
     }
-    timer = window.setTimeout(() => void detect(), intervalMs);
+    if (!signal.aborted) timer = window.setTimeout(() => void detect(), intervalMs);
   }
   void detect();
-
-  return () => {
-    stopped = true;
-    window.clearTimeout(timer);
-    for (const track of stream.getTracks()) track.stop();
-  };
 }
 
 // A photo is sharper than the face tracking needs, and still small to send.
@@ -86,25 +120,20 @@ export interface Photo {
 
 /** Takes one photo from the camera. */
 export async function takePhoto(): Promise<Photo> {
-  if (!await window.anygoshi.requestCamera()) throw new CameraDenied('Câmera bloqueada pelo macOS.');
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+  if (!session || !focused()) throw new CameraDenied('Ative a janela para tirar uma foto.');
+  const { signal } = session;
+  const { video, close } = await openVideo(signal, { width: 1280, height: 720 });
   const canvas = document.createElement('canvas');
   try {
-    const video = document.createElement('video');
-    video.muted = true;
-    video.playsInline = true;
-    video.srcObject = stream;
-    await Promise.race([
-      video.play(),
-      new Promise((_, reject) => setTimeout(() => reject(new CameraDenied('A câmera não enviou imagem.')), 5_000)),
-    ]);
     // The first frames come out dark while the camera adjusts its exposure.
     await new Promise(resolve => setTimeout(resolve, 600));
+    signal.throwIfAborted();
+    if (!focused()) throw new CameraDenied('Janela inativa.');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     canvas.getContext('2d')!.drawImage(video, 0, 0);
   } finally {
-    for (const track of stream.getTracks()) track.stop();
+    close();
   }
   const scale = Math.min(1, photoWidth / canvas.width);
   const small = document.createElement('canvas');
@@ -113,5 +142,7 @@ export async function takePhoto(): Promise<Photo> {
   small.getContext('2d')!.drawImage(canvas, 0, 0, small.width, small.height);
   const blob = await new Promise<Blob | null>(resolve => small.toBlob(resolve, 'image/jpeg', 0.85));
   if (!blob) throw new Error('Foto vazia.');
-  return { jpeg: new Uint8Array(await blob.arrayBuffer()), portrait: await framePortrait(canvas).catch(() => undefined) };
+  const photo = { jpeg: new Uint8Array(await blob.arrayBuffer()), portrait: await framePortrait(canvas).catch(() => undefined) };
+  signal.throwIfAborted();
+  return photo;
 }
