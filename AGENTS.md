@@ -99,7 +99,7 @@ Cada funcionalidade é um módulo com um contrato pequeno. Addons não se conhec
 - Nas instruções ao Claude, ninguém é "he" ou "she" sem ter dito: use o nome, "the owner" ou "they".
 - Testes que chamam a API usam nomes fictícios, nunca os do dono.
 - Teste de agenda não escreve no Calendário real.
-- Nenhuma foto do dono sai do Mac fora da chamada ao Claude, e nenhum print com o rosto dele vai para o repositório.
+- Nenhuma foto do dono sai do Mac fora da chamada ao Claude, e nenhum print com o rosto dele vai para o repositório sem ele autorizar (o da seção Foto do README foi autorizado).
 
 ### Personalidade antes de pedido
 

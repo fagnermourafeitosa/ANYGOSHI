@@ -1,6 +1,10 @@
 # Anygoshi
 
-Um companheiro de mesa feito de partículas. É um app Electron que abre uma janelinha sem moldura, no formato de uma tela OLED quadrada de cantos arredondados, onde ~4.200 partículas douradas formam o bichinho: um corpo de partículas com olhos. Ele ouve, fala em português, lembra de você entre os dias, sente sua falta, reconhece quando você chega pela câmera e vira outras formas quando a conversa pede (um emoji, uma foto, um retrato, um texto, o relógio).
+<p><img src="docs/images/internet.png" width="260" alt="A Torre Eiffel em partículas douradas, buscada na internet durante a conversa"> <img src="docs/images/paste.png" width="260" alt="Um golden retriever em partículas, de uma foto colada"> <img src="docs/images/speaking.png" width="260" alt="O bichinho falando"></p>
+
+Um companheiro de mesa feito de partículas. Uma janelinha sem moldura, no formato de uma tela OLED quadrada, onde ~4.200 partículas douradas formam um bichinho com olhos. Ele conversa em português pela voz, lembra de você entre os dias, sente sua falta, te reconhece pela câmera e reage ao que acontece em volta com o corpo, não com texto.
+
+Quando a conversa fala de algo do mundo real, as partículas deixam o corpo e viram aquilo: ele busca a foto na internet, recorta o assunto e redesenha em partículas, na palavra certa da fala. Fotos que você cola viram partículas do mesmo jeito, e ele guarda pelo nome para mostrar depois.
 
 Quem decide o que ele diz e como o corpo se mexe é o Claude, que também escreve o código das animações. O que não precisa de inteligência é resolvido no próprio Mac, sem custo: transcrição, voz, comandos de timer, pomodoro e galeria, reflexos do corpo.
 
@@ -45,6 +49,17 @@ A forma de casa: uma teia de partículas com dois olhos. Ele pisca num ritmo cal
 
 Tem humor persistente: alegria, empolgação, proximidade e confiança. O Claude ajusta a cada fala e o app faz decair. O humor mexe nos reflexos (olhos, brilho, postura), não no que ele faz. Com o tempo, as conversas deslocam devagar o humor de repouso.
 
+### Reações
+
+Ele reage antes de qualquer resposta, no próprio Mac, sem chamar o Claude:
+- **Ouvindo:** quando você começa a falar ele se vira para você, se inclina, fica quieto e acena nas suas pausas. O corpo ondula com o volume da sua voz.
+- **Falando:** balança com as frases da própria voz; pulsos de luz correm pela teia a cada sílaba.
+- **Olhos:** piscam em intervalos irregulares, às vezes duas vezes seguidas, e também quando o olhar dá um salto grande. Seguem seu rosto pela câmera ou o cursor.
+- **Sozinho:** em silêncio, de tempos em tempos ele se ajeita numa pose nova, olha em volta, se espreguiça, suspira ou dá uma sacudida de alegria. Quase sempre não faz nada: um bicho que nunca para cansa. O humor escolhe o que é mais provável: suspiro quando está pra baixo, sacudida só quando está feliz e animado.
+- **Sono:** depois de uns minutos de silêncio ele fica sonolento e cochila. Se você fala, ele acorda devagar, meio grogue.
+- **Interrompido:** se você fala no meio de algo que ele fazia sozinho, ele mostra uma pequena irritação, menor quanto mais próximo de você. O que ele estava fazendo vai junto para o Claude, e a resposta pode comentar.
+- **Reencontro:** quando você volta depois de um tempo longe, ele se acende e fala primeiro.
+
 ### Conversa por voz
 
 <p><img src="docs/images/listening.png" width="240" alt="Ouvindo: ponto dourado no canto e olhos abertos"> <img src="docs/images/asking.png" width="240" alt="Pensando com a IA: IA no canto e olhos varrendo"></p>
@@ -60,7 +75,9 @@ Não há texto na tela. O estado aparece no corpo e num sinal no canto superior 
 | Pensando com o Claude | a teia acende com sinais, gira mais rápido e brilha; os olhos varrem de um lado para o outro | "IA" pulsando |
 | Falando | boca e corpo seguem o volume da voz | nada |
 
-Durante a fala ele pode virar outra coisa: um emoji para ideias genéricas, ou a foto de algo específico do mundo real, que ele busca na internet. Ele pode ficar naquela forma se você pedir.
+<img src="docs/images/internet.png" width="260" alt="A Torre Eiffel em partículas">
+
+Durante a fala ele vira a foto de algo do mundo real que apareceu na conversa: busca na internet, recorta o assunto e forma em partículas, e volta ao corpo quando termina de falar. Se você pedir, ele fica naquela forma.
 
 Depois de 10 s sem ninguém falar, o microfone desliga sozinho, para vozes da sala não chamarem o Claude. Quando a câmera te vê voltar, ele religa. O botão do microfone também liga e desliga.
 
@@ -97,6 +114,8 @@ Durante o foco ele não responde a nada e não chama o Claude; só ouve comandos
 "Marca dentista terça às três", "muda a reunião para as cinco", "tira o futebol da agenda": o Claude entende a data e o pedido, e o app grava no Calendário do Mac. Mudar move o evento existente em vez de criar outro; ele procura pelo título, no dia em que estava ou nos próximos 90 dias. Se não acha, ele diz. O calendário é o primeiro em que dá para escrever, ou o de `ANYGOSHI_CALENDAR`.
 
 ### Foto
+
+<img src="docs/images/photo.png" width="260" alt="Foto do dono tirada pela câmera, formada em partículas">
 
 "Tira uma foto minha" (ou selfie, retrato, fotografa) tira uma foto pela câmera. O Claude vê a foto com o que você disse e responde, com uma piada leve quando cabe. A foto aparece em partículas enquanto ele fala, recortada na cabeça e nos ombros e com o contraste tirado do rosto, para os traços aparecerem. Ela também vai para a galeria. A foto não fica no histórico da conversa, só o que ele disse sobre ela.
 
@@ -163,6 +182,17 @@ O rosto é contínuo, não troca de frame. A cada frame a luz é o humor atual s
 ## Custo
 
 Só gasta quando uma fala vai para o Claude, quando ele cumprimenta você e quando resume uma conversa. Parado e em silêncio, nada vai para a API. Transcrição, voz, comandos locais e reflexos rodam no Mac. O modelo é o Haiku 5.5.
+
+## Inspirações
+
+O Anygoshi nasceu de uma pesquisa sobre o que faz uma máquina parecer viva. As fontes estão em [`study/`](study/), uma por arquivo, e a síntese em [`STUDY_MERCH.md`](STUDY_MERCH.md).
+- **Cozmo e o robô Vector (Anki):** humor contínuo que muda os reflexos, piscadas em intervalo irregular, animações escolhidas por gatilho e por humor. Os números deles foram o ponto de partida dos olhos e do humor.
+- **EMO (Living.ai):** um bichinho de mesa com vida própria no silêncio, que faz coisas sozinho e reage a quem chega.
+- **Reachy Mini, Haru, IRIS:** o modelo decide a intenção e a emoção, e uma camada local executa o movimento. É o padrão que o Anygoshi segue, com o Mac fazendo tudo o que não precisa de entendimento.
+- **GenEM e os gestos do Pepper:** o modelo escreve o código do movimento em vez de escolher de uma biblioteca fixa. É o lado em que o Anygoshi fica: o Claude escreve as animações.
+- **Disney Research, olhar de robô:** o olhar que segue a pessoa com pequenos desvios e saltos, para não parecer fixo nem mecânico.
+- **Generative Agents e memória afetiva (DAM-LLM):** memória em camadas, com lembrança por relevância, importância e quão recente é.
+- **Princípios de animação:** respiração, antecipação e peso nas junções entre movimentos.
 
 ## Como funciona
 
