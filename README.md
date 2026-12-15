@@ -4,6 +4,8 @@ Um companheiro de mesa feito de partículas. É um app Electron que abre uma jan
 
 Quem decide o que ele diz e como o corpo se mexe é o Claude, que também escreve o código das animações. O que não precisa de inteligência é resolvido no próprio Mac, sem custo: transcrição, voz, comandos de timer, pomodoro e galeria, reflexos do corpo.
 
+Para desenvolver, leia o [AGENTS.md](AGENTS.md): estrutura, premissas e onde cada coisa fica.
+
 ## Rodando
 
 Requisitos: Node 22+ e macOS. O app roda em outras plataformas, mas a voz é só macOS 26+ em Apple Silicon, e a agenda usa o Calendário do Mac. O primeiro build baixa o binário oficial do Pocket TTS para `vendor/pocket-tts/`, fora do git; na primeira fala ele baixa os pesos do modelo português para o cache do Hugging Face. As respostas vêm do Claude. Guarde a chave da API no Keychain uma vez; o comando pede a chave sem ela ficar no histórico do shell:
@@ -33,64 +35,108 @@ Variáveis de ambiente opcionais:
 | `ANYGOSHI_LOG_REPLIES=1` | imprime cada resposta do Claude com o tempo que levou |
 | `ANYGOSHI_TEST_QUESTIONS="a\|b"` | troca a transcrição das próximas falas por essas frases, em ordem, para testar sem falar |
 
-## Controles
+## Funcionalidades
 
-| Ação | Efeito |
-| --- | --- |
-| Falar | o microfone fica aberto: cada frase, cortada numa pausa, vira um turno |
-| Colar texto (⌘V) | as partículas formam o texto |
-| Colar imagem (⌘V) | recorta o assunto e forma a silhueta com os tons da imagem; ele pergunta "Quem é?" e guarda com o nome que você disser (veja Galeria) |
-| ⇧⌘P | mostra o retrato |
-| Espaço | próxima expressão do retrato (para conferir os frames) |
-| Esc | alterna entre o relógio e o bichinho |
-| Passar o mouse sobre uma foto | a figura "olha" para o cursor e respira |
-| Clicar e arrastar | empurra as partículas |
-| Botão do microfone | desliga e religa o microfone. Depois de 10 s sem ninguém falar ele desliga sozinho, para vozes da sala não chamarem o Claude; quando a câmera te vê voltar, ele religa |
-| Botão ↺ | conversa nova: o Claude esquece a conversa (a memória longa fica) |
-| Botão ‹› | modo dev: outra conversa, em que ele lê o próprio código e propõe mudanças |
-| Arrastar a borda superior | move a janela |
+### O bichinho
 
-Os botões só aparecem com o mouse sobre o aparelho. Não há texto na tela: o estado aparece no corpo e num sinal no canto superior esquerdo.
+<img src="docs/images/being.png" width="240" alt="O bichinho parado: uma teia de partículas douradas com dois olhos">
+
+A forma de casa: uma teia de partículas com dois olhos. Ele pisca num ritmo calibrado, olha em volta, procura seu rosto pela câmera e faz contato visual. Parado, na maior parte do tempo não faz nada; de vez em quando faz algo sozinho, e se você o interrompe ele reage e conta ao Claude o que estava fazendo.
+
+Tem humor persistente: alegria, empolgação, proximidade e confiança. O Claude ajusta a cada fala e o app faz decair. O humor mexe nos reflexos (olhos, brilho, postura), não no que ele faz. Com o tempo, as conversas deslocam devagar o humor de repouso.
+
+### Conversa por voz
+
+<p><img src="docs/images/listening.png" width="240" alt="Ouvindo: ponto dourado no canto e olhos abertos"> <img src="docs/images/asking.png" width="240" alt="Pensando com a IA: IA no canto e olhos varrendo"></p>
+
+O microfone fica aberto: cada frase, cortada numa pausa, vira um turno. A transcrição é feita no Mac. Ele responde em voz, com o corpo acompanhando a fala e gestos que o próprio Claude escreve na hora, como código. A fala começa antes de a resposta terminar.
+
+Não há texto na tela. O estado aparece no corpo e num sinal no canto superior esquerdo:
 
 | Estado | Corpo | Canto |
 | --- | --- | --- |
 | Ouvindo | se vira para você, olhos um pouco mais abertos | ponto dourado pulsando |
 | Pensando no Mac (transcrevendo, comando local) | olha para cima e para os lados | nada |
 | Pensando com o Claude | a teia acende com sinais, gira mais rápido e brilha; os olhos varrem de um lado para o outro | "IA" pulsando |
-| Falando | boca e corpo seguem o volume da voz, gestos que o Claude escreveu | nada |
+| Falando | boca e corpo seguem o volume da voz | nada |
 
-Avisos (câmera bloqueada, sem conexão com o Claude, conversa nova) são falados numa frase fixa, sem chamar o Claude. A gaveta de texto embaixo do aparelho continua no código, escondida.
+Durante a fala ele pode virar outra coisa: um emoji para ideias genéricas, ou a foto de algo específico do mundo real, que ele busca na internet. Ele pode ficar naquela forma se você pedir.
 
-## Comandos locais
+Depois de 10 s sem ninguém falar, o microfone desliga sozinho, para vozes da sala não chamarem o Claude. Quando a câmera te vê voltar, ele religa. O botão do microfone também liga e desliga.
 
-Estes pedidos são entendidos no Mac, sem chamar o Claude e sem custo. A transcrição pode errar uma letra em palavras-chave como "pomodoro"; ele tolera.
+Avisos (câmera bloqueada, sem conexão com o Claude, conversa nova) são falados numa frase fixa, sem chamar o Claude.
 
-**Timer.** "Me avisa em 10 minutos para tirar o bolo": um timer por vez, e o recado é o que vier antes ou depois do tempo. "Para o timer", "cancela o lembrete", "esquece o aviso" cancelam; "reinicia o timer" recomeça. Também vale "alarme", "temporizador", "cronômetro", "lembrete" e "aviso".
+### Memória longa
 
-**Pomodoro.** "Pomodoro" abre: 25 min de foco (ou o tempo pedido), 5 de pausa e 15 de pausa longa a cada 4 tomates. Durante o foco ele não responde a nada e não chama o Claude; só ouve comandos do pomodoro. O corpo encolhe e aparece um anel de partículas com o tempo que falta, um ponto que marca o fim e quatro pontos do ciclo. "Fecha o pomodoro" (ou encerra, termina, para) fecha. Os tomates do dia ficam guardados.
+Ele lembra de você entre os dias. Guarda fatos curtos sobre você, sobre a relação e sobre ele mesmo, que vão em toda conversa. Cada conversa, quando termina, vira um resumo de poucas frases; quando você fala de algo, os resumos que combinam voltam. As falas palavra por palavra são apagadas depois do resumo.
 
-**Galeria.** Fotos guardadas por nome, já recortadas, para aparecerem na hora.
-- Colar uma imagem: ele mostra e pergunta "Quem é?". A próxima fala é o nome ("é a Marta"). "Ninguém" ou "esquece" desistem. Perguntas e outros comandos não viram nome, e a imagem espera o nome por 3 minutos.
-- "Mostra foto da Marta", "mostra imagem de Marta" ou só "mostra a Marta": vira a foto guardada.
-- "Mostra minha foto": a sua, guardada da última vez que você pediu uma foto.
-- Nome com maiúscula que não está guardado ("mostra a Carla"): ele diz que não tem, sem chamar o Claude. Um pedido de coisa ("mostra um gato") vai para o Claude, que busca a imagem.
-- "Quem você conhece?" ou "de quem você tem foto?": lista os nomes.
+"Guarda que meu time é o Bahia" vira um fato na mesma hora. O ↺ começa uma conversa nova sem apagar a memória longa.
+
+### Companhia
+
+Ele sente sua falta: a saudade cresce com o tempo longe e com quão próximos vocês estão, e o corpo mostra isso. Quando você volta depois de 30 min, ele se acende e fala primeiro.
+
+A primeira vez que ele te vê depois de abrir, tira uma foto e te cumprimenta de um jeito natural, às vezes com uma piada sobre o que vê. Ele nunca diz se você parece feliz ou triste.
+
+### Timer
+
+<img src="docs/images/timer.png" width="240" alt="Timer: tempo restante e o recado embaixo do bichinho">
+
+"Me avisa em 10 minutos para tirar o bolo": um timer por vez, com o recado que vier antes ou depois do tempo. Embaixo do corpo aparecem o tempo que falta e o recado. "Para o timer", "cancela o lembrete", "esquece o aviso" cancelam; "reinicia o timer" recomeça. Também vale "alarme", "temporizador", "cronômetro", "lembrete" e "aviso". Tudo local, sem o Claude.
+
+### Pomodoro
+
+<img src="docs/images/pomodoro.png" width="240" alt="Pomodoro: anel de partículas com o tempo, bichinho pequeno no meio">
+
+"Pomodoro" abre: 25 min de foco (ou o tempo pedido), 5 de pausa e 15 de pausa longa a cada 4 tomates. O corpo encolhe e abre um anel de partículas: os pontos acesos são o tempo que falta, um ponto marca o fim e uma faísca dá a volta a cada minuto. Embaixo, o tempo e os quatro pontos do ciclo. Os tomates do dia ficam guardados.
+
+Durante o foco ele não responde a nada e não chama o Claude; só ouve comandos do pomodoro. "Fecha o pomodoro" (ou encerra, termina, para) fecha. A transcrição pode errar uma letra em "pomodoro"; ele tolera.
+
+### Agenda
+
+"Marca dentista terça às três", "muda a reunião para as cinco", "tira o futebol da agenda": o Claude entende a data e o pedido, e o app grava no Calendário do Mac. Mudar move o evento existente em vez de criar outro; ele procura pelo título, no dia em que estava ou nos próximos 90 dias. Se não acha, ele diz. O calendário é o primeiro em que dá para escrever, ou o de `ANYGOSHI_CALENDAR`.
+
+### Foto
+
+"Tira uma foto minha" (ou selfie, retrato, fotografa) tira uma foto pela câmera. O Claude vê a foto com o que você disse e responde, com uma piada leve quando cabe. A foto aparece em partículas enquanto ele fala, recortada na cabeça e nos ombros e com o contraste tirado do rosto, para os traços aparecerem. Ela também vai para a galeria. A foto não fica no histórico da conversa, só o que ele disse sobre ela.
+
+### Galeria
+
+<img src="docs/images/paste.png" width="240" alt="Uma imagem colada formada em partículas">
+
+Fotos guardadas por nome, já recortadas, para aparecerem na hora. Tudo local, sem o Claude.
+- **Guardar:** cole uma imagem (⌘V). Ele mostra e pergunta "Quem é?". A próxima fala é o nome ("é a Marta"). "Ninguém" ou "esquece" desistem. Perguntas e outros comandos não viram nome, e a imagem espera o nome por 3 minutos.
+- **Mostrar:** "mostra foto da Marta", "mostra imagem de Marta" ou só "mostra a Marta". "Mostra minha foto" traz a sua.
+- **Nome que não tem:** um nome com maiúscula que não está guardado ("mostra a Carla") é respondido ali mesmo. Um pedido de coisa ("mostra um gato") vai para o Claude, que busca a imagem.
+- **Listar:** "quem você conhece?" ou "de quem você tem foto?".
 
 Nomes curtos precisam bater exato; nomes longos aceitam um pequeno erro de transcrição.
 
-**Foto.** "Tira uma foto minha" (ou selfie, retrato, fotografa) tira uma foto pela câmera. Aí sim entra o Claude: ele vê a foto com o que você disse e responde, com uma piada leve quando cabe e sem dizer se você parece feliz ou triste. A foto aparece na tela, recortada na cabeça e nos ombros com o contraste tirado do rosto, enquanto ele fala, e vai para a galeria.
+### Formas na tela
 
-## Com o Claude
+<p><img src="docs/images/clock.png" width="240" alt="O relógio em partículas"> <img src="docs/images/text.png" width="240" alt="Um texto colado em partículas"></p>
 
-**Agenda.** "Marca dentista terça às três", "muda a reunião para as cinco", "tira o futebol da agenda": o Claude entende a data e o pedido, e o app grava no Calendário do Mac por AppleScript. Mudar move o evento existente (procurado pelo título, no dia em que estava ou nos próximos 90 dias) em vez de criar outro. Se não acha, ele diz.
+Além do corpo, as partículas formam o relógio (Esc), um texto colado (⌘V), a silhueta de uma imagem colada, com os tons dela, e um retrato com expressões (⇧⌘P). Sobre uma foto, a figura respira e se inclina na direção do cursor.
 
-**Guardar.** "Guarda que meu time é o Bahia": vira um fato da memória longa na mesma hora.
+#### Controles
 
-**Saudação.** A primeira vez que ele te vê depois de abrir, ele tira uma foto e te cumprimenta de um jeito natural, às vezes com uma piada sobre o que vê. Depois de 30 min longe, quando você volta, ele se acende e fala primeiro, sem foto.
+| Ação | Efeito |
+| --- | --- |
+| Falar | cada frase vira um turno |
+| Colar texto (⌘V) | as partículas formam o texto |
+| Colar imagem (⌘V) | forma a imagem e pergunta quem é (veja Galeria) |
+| ⇧⌘P | mostra o retrato |
+| Espaço | próxima expressão do retrato |
+| Esc | alterna entre o relógio e o bichinho |
+| Clicar e arrastar | empurra as partículas |
+| Botão do microfone | desliga e religa o microfone |
+| Botão ↺ | conversa nova; a memória longa fica |
+| Botão ‹› | modo dev: outra conversa, em que ele lê o próprio código e propõe mudanças |
+| Arrastar a borda superior | move a janela |
 
-As fotos são vistas uma vez: não ficam no histórico da conversa, só o que ele disse sobre elas.
+Os botões só aparecem com o mouse sobre o aparelho.
 
-### Retrato
+#### Retrato
 
 O retrato é uma das formas que ele pode assumir (⇧⌘P). Não vem no repositório. Coloque os PNGs em `~/Library/Application Support/Anygoshi/portraits/`:
 
@@ -112,6 +158,11 @@ O rosto é contínuo, não troca de frame. A cada frame a luz é o humor atual s
 - **Boca:** segue um envelope do volume da fala (abre rápido, fecha um pouco mais devagar) e passa por "o" antes de chegar em "a".
 - **Olhos:** fecham e abrem numa curva a cada poucos segundos, às vezes duas vezes seguidas.
 - **Humor:** o novo esmaece sobre o anterior.
+
+
+## Custo
+
+Só gasta quando uma fala vai para o Claude, quando ele cumprimenta você e quando resume uma conversa. Parado e em silêncio, nada vai para a API. Transcrição, voz, comandos locais e reflexos rodam no Mac. O modelo é o Haiku 5.5.
 
 ## Como funciona
 
@@ -161,10 +212,6 @@ Um turno de conversa:
 
 **Animações escritas pelo Claude.** Uma animação é um trecho de código que move pontos ou o corpo inteiro. Roda num worker sem DOM e sem rede (`renderer/animation-worker.ts`); código que dá erro ou demora é descartado. As junções entre animações são suavizadas por uma mola (`animation-blend.ts`), para o corpo ter peso. As animações que ele escreveu ficam guardadas e voltam como repertório.
 
-**Humor.** Algumas dimensões (alegria, empolgação, proximidade, confiança) que o Claude ajusta a cada turno e o app faz decair. O humor mexe nos reflexos (olhos, brilho, postura), não no que ele faz. Com o tempo, as conversas deslocam devagar o humor de repouso.
-
-**Sozinho.** Parado, ele pisca, olha em volta e, na maior parte do tempo, não faz nada (`renderer/idle/`). Interrompido, reage, e conta ao Claude o que estava fazendo.
-
 **Transformação.** Durante a fala, as partículas podem deixar o corpo e formar outra coisa, e voltam ao corpo quando o áudio termina:
 - **Emoji:** para ideias genéricas (um gato, chuva, uma lua). É desenhado com a fonte de emoji do Mac, e as cores viram luz.
 - **Imagem:** para coisas específicas do mundo real (a Torre Eiffel, um Fusca, uma pessoa pública). O Claude dá a URL do artigo da Wikipédia, que ele acerta bem mais que URLs de imagem inventadas. O main baixa a foto principal do artigo em memória ([`src/image-fetch.ts`](src/image-fetch.ts): só HTTPS para hosts públicos, só tipos de imagem, até 10 MB, 8 s de limite). O renderer recorta o assunto com o U²-Net, o mesmo das fotos coladas. Se a imagem falhar, entra o emoji de reserva da resposta; sem ele, o corpo.
@@ -177,26 +224,22 @@ A conversa dura até o botão ↺. O contexto segue algumas regras para ficar co
 
 O modelo é `claude-haiku-5-5` com esforço baixo, para responder rápido e custar pouco. A chave fica só no processo principal.
 
-### Memória longa
+### Memória longa, por dentro
 
 Um SQLite em `~/Library/Application Support/anygoshi/memory.sqlite` (`src/memory/`), em três camadas:
 - **Fatos:** frases curtas sobre você, sobre a relação e sobre ele mesmo. Vão em toda conversa.
 - **Conversas resumidas:** uma conversa termina no ↺, depois de 30 min de silêncio ou quando o app fecha. Aí o Claude a resume em poucas frases, atualiza os fatos e ajusta o humor de repouso. As falas palavra por palavra são apagadas depois do resumo. Uma conversa que o app fechou antes de resumir é resumida na próxima abertura.
 - **Lembrança:** quando você fala de algo, a busca por palavras (FTS5) traz os resumos que combinam, pesando importância e quão recente é.
 
-### Companhia
+### Companhia, por dentro
 
 A câmera só procura rostos (o detector do macOS, a poucos quadros por segundo); nenhuma imagem sai dela, a não ser as fotos descritas acima. Um rosto conta como você depois de 1,2 s, e você foi embora depois de 90 s sem rosto. A saudade cresce com o tempo longe e com quão próximos vocês estão (`src/company/`), e o corpo mostra isso. Voltar depois de 30 min é um reencontro.
 
-### Addons
+### Addons, por dentro
 
 Cada addon é uma pasta em `src/addons/` listada em `src/addons/index.ts`. Um addon pode entender palavras sozinho (`hear`), segurar a conversa (`holding`, como o pomodoro), pedir um campo na resposta do Claude e agir sobre ele (`reply`, `onReply`, como a agenda), falar quando algo acontece (`host.say`), guardar valores e arquivos (`host.load`, `host.save`, `host.folder`), receber algo da tela (`receive`, como a imagem colada) e desenhar seu estado (`src/renderer/addons/`). O contrato está em [`src/addons/addon.ts`](src/addons/addon.ts).
 
 O formato da resposta do Claude tem um limite de tamanho; campos novos de addon devem ser texto simples ou listas de texto, sem enums nem objetos aninhados.
-
-### Custo
-
-Só gasta quando ele ouve fala que vai para o Claude, quando cumprimenta você e quando resume uma conversa. Parado e em silêncio, nada vai para a API. Transcrição, voz, comandos locais e reflexos rodam no Mac.
 
 ## Reagindo a eventos
 
@@ -221,7 +264,11 @@ Um evento vindo do processo principal (ex.: uma notificação) precisa de um can
 ## Estrutura
 
 ```
+AGENTS.md        estrutura, premissas de desenvolvimento e onde cada coisa fica
 assets/models/   U²-Net (u2netp.onnx) e licença
+docs/images/     prints deste README
+specs/           specs das mudanças maiores
+study/           pesquisa de referências
 scripts/build.mjs  esbuild do main e do renderer, cópia de assets, swiftc
 src/
   main.ts  preload.ts  ipc.ts
