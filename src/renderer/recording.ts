@@ -32,8 +32,12 @@ const chunkSeconds = 1024 / sampleRate;
 const voiceToStart = 0.09;
 // Audio kept from just before the voice started, so the first syllable is not cut.
 const preRollSeconds = 0.4;
-// A pause this long ends the utterance.
+// A pause this long ends the utterance. A short command ends fast; once the
+// person has spoken for a while, a hesitation mid-sentence must not split the
+// request into two turns (two Claude calls, the first on half a sentence).
 const pauseToEnd = 0.85;
+const longPauseToEnd = 1.4;
+const longSpeechSeconds = 1.2;
 // Silence kept after the last word.
 const tailSeconds = 0.45;
 // Shorter than this in total voice and it was not speech.
@@ -160,7 +164,8 @@ export class VoiceListener {
       recording.voiced += chunkSeconds;
     }
     this.events.onLevel(level);
-    const paused = recording.elapsed - recording.lastVoice >= pauseToEnd;
+    const pause = recording.voiced < longSpeechSeconds ? pauseToEnd : longPauseToEnd;
+    const paused = recording.elapsed - recording.lastVoice >= pause;
     if (!paused && recording.elapsed < maxRecordingSeconds) return;
 
     this.reset();

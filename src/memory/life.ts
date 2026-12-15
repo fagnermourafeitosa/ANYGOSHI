@@ -21,6 +21,9 @@ export function createLife(file: string, log: (line: string) => void) {
   let episode: number | undefined;
   let lastTurn = 0;
   let mentioned = new Set<number>();
+  // Facts the owner changed by hand, told on the next turn. Resetting the
+  // conversation instead would throw away what was just said.
+  let edits: string[] = [];
   const summing = new Set<Promise<void>>();
   // Called when a conversation ends, so the next one starts fresh.
   let onConversationEnd: () => void = () => {};
@@ -78,7 +81,11 @@ export function createLife(file: string, log: (line: string) => void) {
       // The reunion that opens this conversation, if any, comes after the memory.
       opening: () => recall.opening(),
       // A reunion goes to the turn right after it.
-      news: () => reunions.take(),
+      news: () => {
+        const notes = [reunions.take(), ...edits].filter(Boolean).join('\n');
+        edits = [];
+        return notes || undefined;
+      },
       remind: (words: string) => recall.remind(words, mentioned),
     },
 
@@ -136,11 +143,16 @@ export function createLife(file: string, log: (line: string) => void) {
 
     facts: () => memory.facts(),
     editFact(id: number, text: string | null): void {
-      if (!Number.isSafeInteger(id) || !memory.facts().some(f => f.id === id)) throw Error('Fato inválido.');
-      if (text === null) memory.forgetFact(id);
-      else if (typeof text === 'string' && text.trim() && text.length <= 500) memory.updateFact(id, text.trim());
-      else throw Error('Texto inválido.');
-      onConversationEnd();
+      const fact = Number.isSafeInteger(id) ? memory.facts().find(f => f.id === id) : undefined;
+      if (!fact) throw Error('Fato inválido.');
+      if (text === null) {
+        memory.forgetFact(id);
+        edits.push(`[the owner asked you to forget something you kept: "${fact.text}". Do not bring it up again]`);
+      } else if (typeof text === 'string' && text.trim() && text.length <= 500) {
+        if (text.trim() === fact.text) return;
+        memory.updateFact(id, text.trim());
+        edits.push(`[the owner corrected something you kept: "${fact.text}" now reads "${text.trim()}"]`);
+      } else throw Error('Texto inválido.');
     },
 
     /** A small value kept across runs (for the addons). */

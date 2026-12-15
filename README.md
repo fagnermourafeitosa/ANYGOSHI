@@ -28,7 +28,7 @@ Abra **⌘,** ou passe o mouse sobre o aparelho e clique em **•••**. Role 
 - **Só recursos locais** mantém o corpo, relógio, timer, pomodoro e galeria. Usa Kokoro ou a voz do Mac e bloqueia novas chamadas ao Claude e buscas de imagem. Os modelos precisam estar instalados para uso sem rede.
 - **Câmera** só funciona com a janela do Anygoshi ativa e visível. Trocar de aplicativo, ocultar ou minimizar a janela encerra a captura, inclusive durante uma foto. Ao voltar, o acompanhamento recomeça se a câmera estiver habilitada. A saudação é local e dispensa foto. Só o pedido de foto envia uma imagem ao Claude.
 - **Voz e transcrição** permitem escolher Alex, Dora ou Santa do Kokoro, Pocket TTS ou Luciana. Para transcrever, escolha o Mac ou Whisper local.
-- **Memória** permite corrigir ou esquecer um fato. A alteração vale imediatamente e reinicia o contexto da conversa. Resumos antigos e falas ainda pendentes de resumo continuam no banco.
+- **Memória** permite corrigir ou esquecer um fato. A alteração vale imediatamente: a conversa continua, e na próxima fala ele fica sabendo do que mudou. Resumos antigos e falas ainda pendentes de resumo continuam no banco.
 
 <br clear="right">
 
@@ -108,7 +108,7 @@ Ele reage antes de qualquer resposta, no próprio Mac, sem chamar o Claude:
 
 <p><img src="docs/images/listening.png" width="240" alt="Ouvindo: ponto dourado no canto e olhos abertos"> <img src="docs/images/asking.png" width="240" alt="Pensando com a IA: IA no canto e olhos varrendo"></p>
 
-Com o microfone ativo, uma pausa de cerca de 0,85 s encerra a frase. A transcrição é feita no Mac. Ele responde em voz, com o corpo acompanhando a fala e gestos que o próprio Claude escreve na hora, como código. A fala começa antes de a resposta terminar.
+Com o microfone ativo, uma pausa de cerca de 0,85 s encerra um pedido curto; depois de mais de um segundo de fala, a pausa precisa chegar a 1,4 s, para uma hesitação no meio da frase não virar duas falas. A transcrição é feita no Mac. Ele responde em voz, com o corpo acompanhando a fala e gestos que o próprio Claude escreve na hora, como código. A fala começa antes de a resposta terminar.
 
 Não há texto na tela. O estado aparece no corpo e num sinal no canto superior esquerdo:
 
