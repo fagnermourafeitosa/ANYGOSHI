@@ -4,7 +4,7 @@ export type Settings = {
   offline: boolean; limit: number; wake: string; voice: 'pocket' | 'system' | 'alex' | 'dora' | 'santa';
   recognition: 'apple' | 'whisper'; interrupt: boolean; camera: boolean;
 };
-const defaults: Settings = { offline: false, limit: 50, wake: '', voice: 'pocket', recognition: 'apple', interrupt: false, camera: true };
+const defaults: Settings = { offline: false, limit: 50, wake: '', voice: 'pocket', recognition: 'whisper', interrupt: false, camera: true };
 export function validate(value: Settings): Settings {
   const { offline, limit, wake, voice, recognition, interrupt, camera } = value;
   if (![offline, interrupt, camera].every(v => typeof v === 'boolean') ||
@@ -36,16 +36,19 @@ export function createMeter(store: Store, defaultVoice: Settings['voice'] = 'poc
       const stats = totals();
       stats[kind]++;
       store.setValue('usage:' + stats.date, stats);
-      return (usage: Usage) => {
-        const now = totals(stats.date);
-        now.input += usage.input_tokens;
-        now.output += usage.output_tokens;
-        now.read += usage.cache_read_input_tokens ?? 0;
-        now.write += usage.cache_creation_input_tokens ?? 0;
-        store.setValue('usage:' + stats.date, now);
-      };
+      return (usage: Usage) => spend(usage, stats.date);
     },
+    /** Tokens of a small helper call that does not count as one of the day's calls (the search check). */
+    spend: (usage: Usage) => spend(usage),
   };
+  function spend(usage: Usage, date = day()): void {
+    const now = totals(date);
+    now.input += usage.input_tokens;
+    now.output += usage.output_tokens;
+    now.read += usage.cache_read_input_tokens ?? 0;
+    now.write += usage.cache_creation_input_tokens ?? 0;
+    store.setValue('usage:' + date, now);
+  }
 }
 export let meter: ReturnType<typeof createMeter>;
 export function configureMeter(store: Store, voice?: Settings['voice']): void { meter = createMeter(store, voice); }

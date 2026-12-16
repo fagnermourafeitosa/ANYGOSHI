@@ -22,6 +22,7 @@ import { factKinds } from './memory/store';
 // Dev mode only: what it can do there. Never part of the normal conversation.
 import devInstructions from './dev-prompt.md';
 import { devTools } from './dev-tools';
+import { searchFor, webSearch, webSearchKey } from './web-search';
 import { type Mood, MoodState, moodNames } from './mood';
 import { sentences, defaultColor, type EarlyReply, forms, gazes, parseColor, postureRanges, VoiceReply } from './voice';
 
@@ -66,25 +67,27 @@ const moodChange = z.object({
   ...Object.fromEntries(moodNames.map(name => [name, z.number().describe('-0.6 to 0.6, 0 when this feeling did not change')])) as Record<typeof moodNames[number], z.ZodNumber>,
 }).describe('Written first: how what the owner just said changed your mood. Usually small or zero.');
 
+const shownForms = forms.filter(form => form !== 'emoji') as ['body', 'image'];
+
 const replySchema = z.object({
   mood: moodChange,
   speech: z.string().describe('What Anygoshi says out loud, in Brazilian Portuguese.'),
   // Before the moments, so the voice and the picture can start while the moments are written.
-  emoji: z.string().describe('One emoji for the emoji form, or the fallback for the image form. Empty if none.'),
   image_url: z.string().describe('For the image form: a page or image URL you are sure exists, best a Wikipedia article. Empty when unsure or not needed.'),
-  image_search: z.string().describe('For the image form: 2 to 5 English words naming the subject, to search open image collections. Empty otherwise.'),
+  image_search: z.string().describe('For the image form: 2 to 5 English words naming the subject, to search open image collections. Required when any moment is image, since an image moment without it shows nothing. Empty otherwise.'),
   color: z.string().describe('New body color as #rrggbb, only when the owner asks for a color. Empty keeps the current one.'),
   moments: z.array(z.object({
     intent: z.string().describe('Written first: what you feel here and how a person or animal would show it with the body, in one short sentence.'),
     at_word: z.number().int().describe('Index of the word in speech where this moment starts, counting from 0, splitting on spaces.'),
     posture,
     gaze: z.enum(gazes),
-    form: z.enum(forms),
+    // No emoji form: the owner wants the particles to become the thing itself, a picture.
+    form: z.enum(shownForms),
     release: z.array(z.string()).describe('Names of held animations to let go at this moment; "*" lets go of all. Usually empty.'),
     animations: z.array(animation),
   })).describe('The performance while speaking, in order; the first starts at word 0.'),
   after: posture.describe('The posture held after speaking.'),
-  keep_form: z.boolean().describe('True when the owner asked you to become the emoji or image and stay that way: you end the reply as it and stay until they ask to go back. False otherwise.'),
+  keep_form: z.boolean().describe('True when the owner asked you to become the image and stay that way: you end the reply as it and stay until they ask to go back. False otherwise.'),
   // Plain strings, not objects: the reply's grammar has a size limit.
   remember: z.array(z.string()).describe(`What the owner asked you, in this turn, to remember or keep: kept now, at once. Each one "kind: one short sentence in English", kind one of ${factKinds.join(', ')} (owner: about them; bond: about the two of you; self: about you). Empty otherwise.`),
   addons: addonReplyField,
@@ -125,7 +128,7 @@ export function earlyReply(snapshot: string): EarlyReply | undefined {
     }
   };
   const speech = field('speech');
-  return speech ? { speech, emoji: field('emoji'), image_url: field('image_url'), image_search: field('image_search'), color: field('color') } : undefined;
+  return speech ? { speech, emoji: '', image_url: field('image_url'), image_search: field('image_search'), color: field('color') } : undefined;
 }
 
 export interface Conversation {
@@ -174,7 +177,7 @@ export interface Remembering {
 const maxToolRounds = 3;
 
 /**
- * A conversation. Normal mode has no tools. Dev mode is another conversation, with
+ * A conversation. Normal mode has only web search, when a key is stored. Dev mode is another conversation, with
  * its own history and its own system prompt (the normal one plus dev-prompt.md),
  * and the local tools: Claude may call them several times before its reply.
  */
@@ -218,8 +221,25 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
       const exchange: Anthropic.Beta.BetaMessageParam[] = [turn];
       // Once a writing tool was called (done or refused), the next round answers.
       let wrote = false;
+      // Web search, when a key is stored. Tools do not fit beside the reply's grammar,
+      // so a small call decides, alongside the reply, whether the words need one.
+      // Until it decides, nothing of the reply is said; when it asks for a search,
+      // the reply is dropped unheard and asked again with the results.
+      let searching = !dev && !photo && await webSearchKey() !== undefined
+        ? searchFor(client, model, transcript, recent, signal) : undefined;
       for (let round = 0; ; round++) {
         const answerNow = round >= maxToolRounds || wrote;
+        const dropped = new AbortController();
+        let open = !searching;
+        const waiting: (() => void)[] = [];
+        const whenOpen = (act: () => void) => { if (open) act(); else waiting.push(act); };
+        let query: string | undefined;
+        const decided = searching?.then(found => {
+          query = found;
+          if (found) dropped.abort();
+          else { open = true; waiting.splice(0).forEach(act => act()); }
+        });
+        searching = undefined;
         // Streamed, so the voice and the picture can start before the moments are written.
         const account = meter.reserve(dev ? 'dev' : 'chat');
         const stream = client.beta.messages.stream({
@@ -231,7 +251,7 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
           // Request prefix caching. Actual reads and writes are counted from the response.
           cache_control: { type: 'ephemeral' },
           output_config: { effort: dev ? 'medium' : 'low', format: betaZodOutputFormat(replySchema) },
-        }, { signal });
+        }, { signal: AbortSignal.any([signal, dropped.signal]) });
         let told = false;
         let startedSpeech = false;
         stream.on('text', (_, snapshot) => {
@@ -239,15 +259,27 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
           // Start local generation as soon as a stable first chunk is available.
           if (!startedSpeech && onSentence && !dev) {
             const first = firstSentence(snapshot);
-            if (first) { onSentence(first); startedSpeech = true; }
+            if (first) { startedSpeech = true; whenOpen(() => onSentence(first)); }
           }
           const early = earlyReply(snapshot);
           if (!early) return;
           told = true;
-          onEarly(early);
+          whenOpen(() => onEarly(early));
         });
-        const response = await stream.finalMessage();
-        account(response.usage);
+        let response: Awaited<ReturnType<typeof stream.finalMessage>> | undefined;
+        try {
+          response = await stream.finalMessage();
+        } catch (error) {
+          if (!dropped.signal.aborted || signal.aborted) throw error;
+        }
+        if (response) account(response.usage);
+        await decided;
+        if (query) {
+          const found = await webSearch(query, signal);
+          exchange[0] = { role: 'user', content: `${context}\n[the app searched the web for "${query}"]\n${found}\n[answer with what was found, and show what the answer is about as an image while you say it, naming it in image_search]` };
+          continue;
+        }
+        if (!response) throw new Error('Resposta do Claude interrompida.');
 
         if (response.stop_reason === 'refusal') throw new Error('O Claude recusou responder.');
         exchange.push({ role: 'assistant', content: response.content });
@@ -283,7 +315,7 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
         continuity = '';
         recent = [...recent.slice(-1), 'Owner: ' + (photo ? '[photo]' : transcript.slice(0, 600)) + '\nYou: ' + parsed.speech.slice(0, 600)];
         self.color = parseColor(parsed.color) ?? self.color;
-        return { reply: parsed, mood: mood.apply(parsed.mood) };
+        return { reply: { ...parsed, emoji: '' }, mood: mood.apply(parsed.mood) };
       }
     },
     reset() {

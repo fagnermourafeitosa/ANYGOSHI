@@ -27,7 +27,7 @@ Abra **⌘,** ou passe o mouse sobre o aparelho e clique em **•••**. Role 
 
 - **Só recursos locais** mantém o corpo, relógio, timer, pomodoro e galeria. Usa Kokoro ou a voz do Mac e bloqueia novas chamadas ao Claude e buscas de imagem. Os modelos precisam estar instalados para uso sem rede.
 - **Câmera** só funciona com a janela do Anygoshi ativa e visível. Trocar de aplicativo, ocultar ou minimizar a janela encerra a captura, inclusive durante uma foto. Ao voltar, o acompanhamento recomeça se a câmera estiver habilitada. A saudação é local e dispensa foto. Só o pedido de foto envia uma imagem ao Claude.
-- **Voz e transcrição** permitem escolher Alex, Dora ou Santa do Kokoro, Pocket TTS ou Luciana. Para transcrever, escolha o Mac ou Whisper local.
+- **Voz e transcrição** permitem escolher Alex, Dora ou Santa do Kokoro, Pocket TTS ou Luciana. Para transcrever, escolha Whisper local (o padrão) ou o Mac.
 - **Memória** permite corrigir ou esquecer um fato. A alteração vale imediatamente: a conversa continua, e na próxima fala ele fica sabendo do que mudou. Resumos antigos e falas ainda pendentes de resumo continuam no banco.
 
 <br clear="right">
@@ -58,7 +58,7 @@ Ou `./start.sh`, que também instala as dependências se faltarem e abre o Elect
 
 Para instalar as **vozes brasileiras do Kokoro**, use `brew install espeak-ng` e `bash scripts/kokoro.sh`. O script baixa o [modelo ONNX e os perfis vocais](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) para `vendor/kokoro/` e verifica os arquivos. O áudio é gerado no Mac. Com o modelo instalado, a voz inicial é Alex. Uma preferência já salva tem prioridade.
 
-Para usar o **Whisper** opcional, instale o CMake e rode `bash scripts/whisper.sh`. O script compila o whisper.cpp e baixa o modelo multilíngue base de cerca de 141 MiB. Selecione Whisper nos ajustes. O Mac continua como opção padrão e de reserva.
+Para usar o **Whisper**, instale o CMake e rode `bash scripts/whisper.sh`. O script compila o whisper.cpp com a GPU (Metal) e baixa o modelo large-v3-turbo quantizado, de cerca de 550 MiB, que entende bem português e nomes técnicos. No M1 Pro, uma fala de 5 segundos leva cerca de 1,5 segundo. O Whisper é o padrão; sem ele, ou se falhar, o Mac transcreve.
 
 Para conferir a lógica local após o build, rode `node scripts/check-local.mjs`. Para comparar o reconhecimento das mesmas frases sintetizadas em português, use `node scripts/check-voice.mjs`. Ambos dispensam chave e usam dados de teste.
 
@@ -140,7 +140,13 @@ Não há texto na tela. O estado aparece no corpo e num sinal no canto superior 
 
 <img src="docs/images/internet.png" width="260" alt="A Torre Eiffel em partículas">
 
-Durante a fala ele vira a foto de algo do mundo real que apareceu na conversa: busca na internet, recorta o assunto e forma em partículas, e volta ao corpo quando termina de falar. Se você pedir, ele fica naquela forma.
+Durante a fala ele vira a foto do assunto da resposta: busca na internet, recorta o assunto e forma em partículas, e volta ao corpo quando termina de falar. Um assunto abstrato vira o objeto que o representa, como uma nuvem para a previsão de chuva. Se você pedir, ele fica naquela forma.
+
+**Busca na web.** Perguntas que dependem do que muda (notícia, clima, cotação, resultado) passam por uma busca no [Tavily](https://tavily.com). Uma chamada pequena ao Haiku decide se a fala precisa de busca, ao mesmo tempo em que a resposta começa; se precisar, o Mac busca, a resposta é refeita com o primeiro resultado e só ela é falada. Sem a chave do Tavily, nada muda. Guarde a chave no Keychain:
+
+```bash
+security add-generic-password -U -s anygoshi -a tavily -w
+```
 
 Com a ativação por palavra em branco, o microfone desliga após 10 segundos de silêncio e pode reabrir num reencontro. Se você silenciar pelo botão, ele permanece desligado até você religar.
 
@@ -254,6 +260,7 @@ O painel de ajustes mostra o uso do dia. O limite inicial é de **50 tentativas 
 | Cumprimentar, acompanhar o olhar, transcrever ou falar | 0 |
 | Comando reconhecido por um addon local | 0 |
 | Conversa comum ou pedido de foto | 1 por resposta |
+| Conversa que precisou de busca na web | 2 por resposta, mais a decisão da busca, que soma tokens mas não conta no limite. O plano grátis do Tavily cobre cerca de mil buscas por mês |
 | Modo dev | Até 4 por turno, incluindo as consultas a ferramentas |
 | Resumir uma conversa | 1 por tentativa, inclusive ao retomar pendências |
 
@@ -386,7 +393,7 @@ scripts/build.mjs  esbuild do main e do renderer, cópia de assets, swiftc
 src/
   main.ts  preload.ts  ipc.ts
   remote.ts  remote-bridge.ts  wire.ts
-  reply.ts  prompt.md  dev-prompt.md  mood.ts  voice.ts
+  reply.ts  prompt.md  dev-prompt.md  mood.ts  voice.ts  web-search.ts
   memory/  company/  addons/
   tts.ts  native-voice.ts  native/voice.swift
   segmenter.ts  segment-worker.ts  segmentation.ts  image-fetch.ts

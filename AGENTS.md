@@ -18,6 +18,7 @@ src/
   remote.ts          serve o renderer a um navegador (tablet) com os mesmos handlers
   remote-bridge.ts   window.anygoshi no navegador, por HTTP; wire.ts leva os bytes
   reply.ts           conversa com o Claude: schema da resposta, histórico, cache
+  web-search.ts      busca na web pelo Tavily e a chamada pequena que decide buscar
   prompt.md          personalidade e regras do corpo, em inglês, para o Claude
   dev-prompt.md      acréscimo do modo dev
   voice.ts           tipos compartilhados do turno (resposta, momentos, posturas)

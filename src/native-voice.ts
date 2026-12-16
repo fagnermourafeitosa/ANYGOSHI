@@ -12,7 +12,9 @@ import { meter } from './usage';
 
 const whisper = join(__dirname, '../vendor/whisper');
 const cli = join(whisper, 'build/bin/whisper-cli');
-const model = join(whisper, 'base.bin');
+// large-v3-turbo understands Brazilian Portuguese and technical names far better
+// than base; base stays usable where only the old script ran.
+const model = [join(whisper, 'turbo.bin'), join(whisper, 'base.bin')].find(existsSync) ?? join(whisper, 'turbo.bin');
 export const whisperAvailable = () => existsSync(cli) && existsSync(model);
 const execute = promisify(execFile);
 // Built by scripts/build.mjs from src/native/voice.swift.
