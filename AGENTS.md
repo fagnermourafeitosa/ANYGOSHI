@@ -15,6 +15,8 @@ src/
   main.ts            processo principal: janela, turnos de voz, IPC
   triggers.ts        contrato de entrada para desktop e dispositivos físicos
   ipc.ts             contrato da bridge (canais e tipos); preload.ts só repassa
+  remote.ts          serve o renderer a um navegador (tablet) com os mesmos handlers
+  remote-bridge.ts   window.anygoshi no navegador, por HTTP; wire.ts leva os bytes
   reply.ts           conversa com o Claude: schema da resposta, histórico, cache
   prompt.md          personalidade e regras do corpo, em inglês, para o Claude
   dev-prompt.md      acréscimo do modo dev

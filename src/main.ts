@@ -20,6 +20,7 @@ import type { VoiceTurn } from './voice';
 import { describeMood, moodNames } from './mood';
 import { createLife, type Life } from './memory/life';
 import { createAddons } from './addons';
+import { serveRemote } from './remote';
 
 const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
@@ -87,6 +88,16 @@ function openDisplay(life: Life): void {
   // Cancels transcription, replies and speech still running when the window goes away.
   const voice = new AbortController();
   window.on('closed', () => voice.abort());
+  // ANYGOSHI_REMOTE=<port> serves the screen to a browser instead (a tablet over
+  // `adb reverse`), reaching the same handlers. The Mac then has no screen of its
+  // own: the window is never loaded, so it neither shows nor opens a microphone.
+  const remotePort = Number(process.env.ANYGOSHI_REMOTE) || undefined;
+  const remote = remotePort ? serveRemote(join(__dirname, 'renderer'), remotePort) : undefined;
+  window.on('closed', () => remote?.close());
+  const send = (channel: string, ...args: unknown[]) => {
+    if (!window.isDestroyed()) window.webContents.send(channel, ...args);
+    remote?.send(channel, ...args);
+  };
   // Two separate conversations of the same creature: normal mode has no tools;
   // dev mode has the local tools to read its own code and propose specs.
   const self = createSelf();
@@ -100,7 +111,7 @@ function openDisplay(life: Life): void {
     const note = result.ok
       ? `The Claude Code session finished implementing ${result.spec}. It is committed on branch ${result.branch}, in the folder ${result.worktree}, for the developer to review. Its summary: ${result.summary}`
       : `The Claude Code session implementing ${result.spec} did not finish. Branch ${result.branch}, folder ${result.worktree}. What happened: ${result.summary}`;
-    if (!window.isDestroyed()) window.webContents.send(channels.devJob, note);
+    send(channels.devJob, note);
   });
   const runTool = createDevTools(app.getAppPath(), jobs);
   const devConversation = createConversation(self, {
@@ -109,14 +120,14 @@ function openDisplay(life: Life): void {
       const { path, pattern } = (input ?? {}) as { path?: unknown; pattern?: unknown };
       const detail = typeof pattern === 'string' ? pattern : typeof path === 'string' ? path : '';
       if (debug) console.log(`[dev] ${name} ${detail}`);
-      if (!window.isDestroyed()) window.webContents.send(channels.devProgress, name, detail);
+      send(channels.devProgress, name, detail);
     },
   });
 
   // The addons the owner asked for (src/addons/): some words are answered locally.
   const addons = createAddons({
-    say: text => { if (!window.isDestroyed()) window.webContents.send(channels.addonSay, text); },
-    show: view => { if (!window.isDestroyed()) window.webContents.send(channels.addonView, view); },
+    say: text => { send(channels.addonSay, text); },
+    show: view => { send(channels.addonView, view); },
     load: key => life.value(key),
     save: (key, value) => life.setValue(key, value),
     folder: name => join(app.getPath('userData'), 'addons', name),
@@ -132,7 +143,7 @@ function openDisplay(life: Life): void {
     (url, search) => meter.settings().offline ? Promise.resolve(undefined) : fetchImage(url, search, voice.signal),
   );
 
-  const cameraActive = () => !window.isDestroyed() && window.isFocused() && window.isVisible() && !window.isMinimized();
+  const cameraActive = () => (!window.isDestroyed() && window.isFocused() && window.isVisible() && !window.isMinimized()) || Boolean(remote?.visible());
   const inactiveCamera = 'Ative a janela do Anygoshi para tirar uma foto.';
 
   async function converse(audio: unknown, dev: unknown, before: unknown): Promise<VoiceTurn> {
@@ -187,14 +198,14 @@ function openDisplay(life: Life): void {
     try {
       const started = Date.now();
       meter.check();
-      if (!window.isDestroyed()) window.webContents.send(channels.asking);
+      send(channels.asking);
       if (dev !== true) life.beforeTurn();
       let earlyMs: number | undefined;
       const { reply, mood } = await (dev === true ? devConversation : conversation).reply(transcript, voice.signal, doing, early => {
         earlyMs = Date.now() - started;
         prefetch.startSpeech(early.speech);
         if (early.image_url || early.image_search) prefetch.startPicture(early.image_url, early.image_search);
-        if (!window.isDestroyed()) window.webContents.send(channels.early, early);
+        send(channels.early, early);
       }, photo, text => prefetch.startSpeech(text));
       const thinkMs = Date.now() - started;
       if (dev !== true) life.record(heardAs, reply);
@@ -215,22 +226,26 @@ function openDisplay(life: Life): void {
   }
 
   const { ipc } = window.webContents;
+  function handle(channel: string, handler: (...args: any[]) => unknown): void {
+    ipc.handle(channel, (_, ...args) => handler(...args));
+    remote?.handle(channel, handler);
+  }
   ipc.once(channels.sceneReady, () => window.show());
   // Always set: Chromium remembers a page's zoom, so a debug run would leave it 5x bigger.
   window.webContents.on('did-finish-load', () => window.webContents.setZoomFactor(zoom));
-  ipc.handle(channels.segment, (_, pixels) => segmentPixels(pixels));
-  ipc.handle(channels.portraitFrame, (_, id) => readPortraitFrame(id));
-  ipc.handle(channels.microphone, () =>
+  handle(channels.segment, pixels => segmentPixels(pixels));
+  handle(channels.portraitFrame, id => readPortraitFrame(id));
+  handle(channels.microphone, () =>
     process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone'));
-  ipc.handle(channels.camera, () =>
+  handle(channels.camera, () =>
     cameraActive() && meter.settings().camera && (process.platform !== 'darwin' || systemPreferences.askForMediaAccess('camera')));
-  ipc.handle(channels.turn, (_, audio, dev, before) => converse(audio, dev, before));
-  ipc.handle(channels.greet, () => ({ transcript: '', said: addons.holding() ? '' :
+  handle(channels.turn, (audio, dev, before) => converse(audio, dev, before));
+  handle(channels.greet, () => ({ transcript: '', said: addons.holding() ? '' :
     (new Date().getHours() < 12 ? 'Bom dia! Que bom te ver.' : 'Oi! Que bom ter você por aqui.') }));
-  ipc.handle(channels.look, (_, photo, words) => look(photo, words));
-  ipc.handle(channels.addonInput, (_, name, input) => { if (typeof name === 'string') addons.receive(name, input); });
+  handle(channels.look, (photo, words) => look(photo, words));
+  handle(channels.addonInput, (name, input) => { if (typeof name === 'string') addons.receive(name, input); });
   // The camera sees the owner: a reunion, after a real absence, lets Anygoshi speak first.
-  ipc.handle(channels.ownerHere, () => {
+  handle(channels.ownerHere, () => {
     const reunion = life.seen();
     // Focusing, it does not speak first.
     if (addons.holding()) return undefined;
@@ -238,16 +253,16 @@ function openDisplay(life: Life): void {
     return reunion;
   });
   // While apart, how much it misses the owner, for the body to show.
-  const sendLonging = () => { if (!window.isDestroyed()) window.webContents.send(channels.longing, life.longing()); };
+  const sendLonging = () => { send(channels.longing, life.longing()); };
   const longingTimer = setInterval(sendLonging, 60_000);
   window.webContents.on('did-finish-load', sendLonging);
   window.on('closed', () => clearInterval(longingTimer));
   // A note from the app itself (a finished job), answered in dev mode and spoken.
-  ipc.handle(channels.announce, async (_, note): Promise<VoiceTurn> => {
+  handle(channels.announce, async (note): Promise<VoiceTurn> => {
     const transcript = `[note from the app, not the owner's words] ${String(note)}\nTell the owner in a few words, then wait for them.`;
     try {
       meter.check();
-      if (!window.isDestroyed()) window.webContents.send(channels.asking);
+      send(channels.asking);
       const { reply, mood } = await devConversation.reply(transcript, voice.signal);
       return { transcript: '', reply, mood };
     } catch (error) {
@@ -255,7 +270,7 @@ function openDisplay(life: Life): void {
       return { transcript: '', notice: 'Terminei de implementar. Veja a branch.' };
     }
   });
-  ipc.handle(channels.image, async (_, url, search) => {
+  handle(channels.image, async (url, search) => {
     if (meter.settings().offline) return;
     const picture = await prefetch.picture(String(url ?? ''), String(search ?? ''));
     if (debug) console.log(`[imagem] ${picture ? `de ${picture.source}` : 'nenhuma achada'}`);
@@ -263,39 +278,44 @@ function openDisplay(life: Life): void {
   });
   const preferences = () => ({ kokoro: hasKokoro(), whisper: whisperAvailable(), settings: meter.settings(), stats: meter.totals(), facts: life.facts() });
   const habits = () => readHabits(life.value('company:habits'));
-  ipc.handle(channels.habits, habits);
-  ipc.handle(channels.play, (_, game) => {
+  handle(channels.habits, habits);
+  handle(channels.play, game => {
     if (!games.includes(game)) throw Error('Brincadeira desconhecida.');
     const current = habits();
     reinforce(current, game, new Date().getHours());
     life.setValue('company:habits', current);
     return current;
   });
-  ipc.handle(channels.preferences, () => preferences());
-  ipc.handle(channels.saveSettings, (_, value) => {
+  handle(channels.preferences, () => preferences());
+  handle(channels.saveSettings, value => {
     life.setValue('preferences', validate(value));
     prefetch.clear();
     if (meter.settings().offline || meter.settings().voice !== 'pocket') stopVoice();
     return preferences();
   });
-  ipc.handle(channels.editFact, (_, id, text) => {
+  handle(channels.editFact, (id, text) => {
     life.editFact(id, text);
     return preferences();
   });
-  ipc.handle(channels.debug, () => debug);
-  ipc.handle(channels.reset, () => {
+  handle(channels.debug, () => debug);
+  handle(channels.reset, () => {
     life.close();
     conversation.reset();
     devConversation.reset();
     self.mood.reset();
     return self.mood.baseline;
   });
-  ipc.handle(channels.addonView, () => addons.view());
-  ipc.handle(channels.remembered, () => ({ baseline: self.mood.baseline, animations: life.repertoire() }));
+  handle(channels.addonView, () => addons.view());
+  handle(channels.remembered, () => ({ baseline: self.mood.baseline, animations: life.repertoire() }));
   // Closing the window ends the conversation.
   window.on('closed', () => life.close());
-  ipc.handle(channels.synthesize, (_, text) => prefetch.speech(String(text ?? '')));
+  handle(channels.synthesize, text => prefetch.speech(String(text ?? '')));
+  // The tablet's browser asks for its own microphone and camera; the Mac's permissions do not apply.
+  remote?.handle(channels.sceneReady, () => undefined);
+  remote?.handle(channels.microphone, () => true);
+  remote?.handle(channels.camera, () => Boolean(remote?.visible()) && meter.settings().camera);
 
+  if (remote) return;
   window.loadFile(join(__dirname, 'renderer', 'index.html')).catch((error: unknown) => {
     console.error('Falha ao carregar a tela.', error);
     app.exit(1);

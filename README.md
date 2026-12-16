@@ -70,6 +70,25 @@ Variáveis de ambiente opcionais:
 | `ANYGOSHI_CALENDAR` | nome do calendário da agenda; sem ela, o primeiro calendário em que dá para escrever |
 | `ANYGOSHI_LOG_REPLIES=1` | imprime cada resposta do Claude com o tempo que levou |
 | `ANYGOSHI_TEST_QUESTIONS="a\|b"` | troca a transcrição das próximas falas por essas frases, em ordem, para testar sem falar |
+| `ANYGOSHI_REMOTE=<porta>` | o corpo vai para o navegador de um tablet e o Mac fica sem janela; veja [No tablet](#no-tablet) |
+
+### No tablet
+
+Um tablet Android ligado ao Mac pelo cabo USB pode ser o corpo do Anygoshi, numa tela toda preta, como app em tela cheia. O Mac continua sendo a cabeça: Claude, memória, transcrição e voz rodam nele, sem janela e sem abrir o próprio microfone. O tablet desenha o bichinho, ouve pelo microfone dele e fala pelo alto-falante dele.
+
+Ative a depuração USB no tablet, instale o `adb` (`brew install android-platform-tools`) e redirecione a porta. O comando vale até o cabo sair ou o `adb` reiniciar:
+
+```bash
+adb reverse tcp:47321 tcp:47321
+```
+
+```bash
+ANYGOSHI_REMOTE=47321 ./node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .
+```
+
+Na primeira vez, abra `http://localhost:47321` no Chrome do tablet e toque no botão de instalar da barra de endereço. Depois, abra o app Anygoshi pela tela inicial. Para o tablet o endereço é `localhost`, então o Chrome libera microfone e câmera sem certificado. No Mac, o servidor só aceita conexões da própria máquina e não fica exposto na rede.
+
+Para encerrar, use Ctrl+C no terminal ou Sair no ícone do Dock.
 
 ## Funcionalidades
 
@@ -290,6 +309,8 @@ main (src/main.ts)
 
 O renderer não tem acesso a Node. Tudo que ele pede ao sistema passa pela bridge tipada em [`src/ipc.ts`](src/ipc.ts), e o processo principal valida cada argumento.
 
+No tablet, o mesmo renderer roda no navegador. [`src/remote.ts`](src/remote.ts) serve a página em `127.0.0.1` e atende as chamadas da bridge pelos mesmos handlers da janela. [`src/remote-bridge.ts`](src/remote-bridge.ts) faz o papel do `preload.ts`: chamadas por `POST /invoke` e avisos do main por server-sent events. [`src/wire.ts`](src/wire.ts) leva os bytes (gravação, fala, fotos) sem perder o tipo.
+
 ### Voz
 
 Um turno de conversa:
@@ -357,12 +378,14 @@ Um evento vindo do processo principal (ex.: uma notificação) precisa de um can
 ```
 AGENTS.md        estrutura, premissas de desenvolvimento e onde cada coisa fica
 assets/models/   U²-Net (u2netp.onnx) e licença
+assets/icons/    ícones do app instalado no tablet
 docs/images/     prints deste README
 specs/           specs das mudanças maiores
 study/           pesquisa de referências
 scripts/build.mjs  esbuild do main e do renderer, cópia de assets, swiftc
 src/
   main.ts  preload.ts  ipc.ts
+  remote.ts  remote-bridge.ts  wire.ts
   reply.ts  prompt.md  dev-prompt.md  mood.ts  voice.ts
   memory/  company/  addons/
   tts.ts  native-voice.ts  native/voice.swift

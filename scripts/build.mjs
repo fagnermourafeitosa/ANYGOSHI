@@ -53,9 +53,19 @@ await build({
   loader: { '.woff2': 'file', '.md': 'text' },
 });
 
+// The bridge a browser page uses in place of the preload script (src/remote.ts).
+await build({
+  entryPoints: ['src/remote-bridge.ts'],
+  outfile: 'dist/renderer/remote-bridge.js',
+  bundle: true,
+});
+
 await mkdir('dist/renderer', { recursive: true });
 await copyFile('src/renderer/index.html', 'dist/renderer/index.html');
 await copyFile('src/renderer/mic-worklet.js', 'dist/renderer/mic-worklet.js');
+// Icons for the full-screen app a browser can install (src/remote.ts).
+await mkdir('dist/renderer/icons', { recursive: true });
+for (const size of [192, 512]) await copyFile(`assets/icons/icon-${size}.png`, `dist/renderer/icons/icon-${size}.png`);
 
 // SpeechAnalyzer and Foundation Models need the macOS 26 SDK.
 if (process.platform === 'darwin') {
