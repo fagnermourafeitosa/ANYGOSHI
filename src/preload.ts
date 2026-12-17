@@ -34,6 +34,7 @@ const bridge: AnygoshiBridge = {
   onLonging: listener => { ipcRenderer.on(channels.longing, (_, level: number) => listener(level)); },
   debugMode: () => ipcRenderer.invoke(channels.debug),
   onAsking: listener => { ipcRenderer.on(channels.asking, () => listener()); },
+  onSearching: listener => { ipcRenderer.on(channels.searching, () => listener()); },
   onEarly: listener => {
     ipcRenderer.on(channels.early, (_, early: EarlyReply) => listener(early));
   },

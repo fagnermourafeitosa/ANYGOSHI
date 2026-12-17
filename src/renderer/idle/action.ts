@@ -26,6 +26,8 @@ export interface IdleBody {
   add(key: keyof Posture, value: number): void;
   /** Looks somewhere, -1 to 1 like the gaze. */
   look(x: number, y: number): void;
+  /** Throws sparks off the body, once per action: `amount` 0 to 1, `direction` in degrees, 0 up. */
+  burst(amount: number, direction?: number): void;
 }
 
 export interface IdleAction {

@@ -41,6 +41,7 @@ src/
     animation-*.ts   worker que roda as animações escritas pelo Claude, e a mola das junções
     company/         dono à vista, reencontro no corpo
     idle/            o que ele faz sozinho
+    reactions/       reações ao que acontece (conversa, humor, presença, relógio), escolhidas pelo humor
     addons/          o lado de tela dos addons (anel do pomodoro, galeria)
     particles/       composição, recorte, forma, enxame, desenho
 specs/               specs numeradas (modelo em 000-*)
@@ -64,6 +65,7 @@ Fora do git: `dist/`, `vendor/`, `node_modules/`, bancos e logs (veja `.gitignor
 | Uma forma na tela | um método em `display.ts`; nada mais mexe no enxame direto |
 | Um reflexo ou estado do corpo | `being.ts` (posturas por estado em `activityShifts`) |
 | Algo que ele faz parado | `src/renderer/idle/actions/` |
+| Uma reação a algo que aconteceu | um gatilho em `src/renderer/reactions/reaction.ts`, a reação no arquivo da categoria, e quem percebe o evento chama `display.react()` |
 | Algo que ele lembra | `src/memory/`: fato, resumo ou valor (`life.value` / `setValue`) |
 | Personalidade e regras para o Claude | `src/prompt.md` |
 | Uma ideia maior antes de implementar | uma spec em `specs/` |

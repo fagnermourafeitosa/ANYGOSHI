@@ -22,11 +22,14 @@ import { Play, heart } from './company/play';
 import type { Game, Habits } from '../habits';
 import { Touch } from './touch';
 import type { Pointer } from './particles/presence';
-import type { Point } from './particles/shape';
+import { matchTargets, type Point } from './particles/shape';
 import type { Particle } from './particles/swarm';
 
 import { IdleLife, type IdleShift } from './idle/life';
 import { ReunionBody } from './company/reunion-body';
+import { reactions } from './reactions';
+import { Reactions, type Trigger, type TriggerDetail, triggerCategories } from './reactions/reaction';
+import { Clock } from './reactions/time';
 
 const noise = createNoise3D();
 const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low, value));
@@ -131,6 +134,11 @@ export class Being {
   private baseline: Mood = { ...moodBaseline };
   private spinAngle = 0;
   private arrival = 0;
+  // Leaving to become something else, and how shut the eyes are for it (0 to 1).
+  private departing = false;
+  private shut = 0;
+  // Set when the body forms again: the next step hands each place to the nearest particle.
+  private rematch = false;
   private readonly animations = new AnimationHost();
   // Life in the silence (idle.ts), and what it was doing when the owner last spoke.
   private readonly idle = new IdleLife();
@@ -143,6 +151,19 @@ export class Being {
   }
 
   private idleShift: IdleShift = { posture: {} };
+  // Reactions to what happens (see reactions/): the one playing adds to the idle shift.
+  private readonly reactions = new Reactions(reactions);
+  private readonly clock = new Clock();
+  private reactionLook?: [number, number];
+  private untilClock = 0;
+  // How long Claude has been answering, and when the next sign of impatience is due.
+  private askingFor = 0;
+  private impatientAt = 4.5;
+  // The owner's face: since when it has been in view, which side it is on, whether it is very close.
+  private faceSince?: number;
+  private faceSide = 1;
+  private faceClose = false;
+  private stareAfter = 45;
   private idleNote?: string;
   // Missing the owner and seeing them again (company/).
   private readonly reunion = new ReunionBody();
@@ -248,9 +269,26 @@ export class Being {
     }
   }
 
-  /** Called when the body forms again, so particles gather softly instead of snapping. */
+  /**
+   * Called when the body forms again, so particles gather softly instead of
+   * snapping. Each particle takes the place in the body nearest to where it is,
+   * the eyes form first and open once they are there.
+   */
   enter(): void {
     this.arrival = 0;
+    this.departing = false;
+    this.shut = 1;
+    this.rematch = true;
+  }
+
+  /** About to become something else: the eyes close, the last thing the body does. */
+  leave(): void {
+    this.departing = true;
+  }
+
+  /** The change was called off before the particles left: the eyes open again. */
+  stay(): void {
+    this.departing = false;
   }
 
   /** The posture to ease toward. Every value is clamped to its range. */
@@ -325,15 +363,42 @@ export class Being {
 
   /** What it was doing on its own when the owner last started talking, once. */
   takeIdleNote(): string | undefined {
-    const note = this.idleNote;
+    const reacted = this.reactions.takeNote(this.time);
+    const parts = [this.idleNote, reacted && `a moment ago you were ${reacted}.`].filter(Boolean);
     this.idleNote = undefined;
-    return note;
+    return parts.length ? parts.join(' ') : undefined;
+  }
+
+  /**
+   * Something happened. The catalog picks the reaction by mood; nothing plays
+   * while an addon holds the screen, and the clock and the camera only get an
+   * answer when it is awake with nothing else to do.
+   */
+  react(trigger: Trigger, detail?: TriggerDetail): void {
+    if (this.focus || this.compactGoal) return;
+    const category = triggerCategories[trigger];
+    if ((category === 'time' || category === 'presence') && (this.activity !== 'idle' || this.idle.dozing)) return;
+    this.reactions.react(trigger, this.time, this.mood, detail);
+  }
+
+  /** How a reply moved the mood, feeling by feeling (-0.6 to 0.6): the strongest one shows at once. */
+  feel(change: Partial<Mood>): void {
+    const moved: [number, Trigger, Trigger][] = [
+      [change.happy ?? 0, 'happier', 'sadder'],
+      [change.excited ?? 0, 'livelier', 'calmer'],
+      [change.close ?? 0, 'closer', 'hurt'],
+      [change.confident ?? 0, 'prouder', 'humbler'],
+    ];
+    const [amount, up, down] = moved.reduce((most, next) => Math.abs(next[0]) > Math.abs(most[0]) ? next : most);
+    if (Number.isFinite(amount) && Math.abs(amount) >= 0.12) this.react(amount > 0 ? up : down);
   }
 
   setActivity(activity: Activity): void {
     // Interrupted in its own quiet: it wakes, reacts, and remembers what it was doing.
     if (activity === 'listening' && this.activity === 'idle') {
       const dozing = this.idle.dozing;
+      // Spoken to after a long quiet, and awake: it perks up.
+      if (!dozing && this.idle.quiet > 45) this.react('called');
       this.idleNote = this.idle.interrupt(this.time, this.mood);
       if (dozing) {
         this.startBlink();
@@ -389,6 +454,8 @@ export class Being {
   activate(): void {
     if (this.activity !== 'idle' || this.focus) return;
     this.idle.wake();
+    const morning = this.clock.activate(new Date());
+    if (morning) this.react(morning);
   }
 
   private onTouchStarted(): void {
@@ -405,6 +472,8 @@ export class Being {
   meetOwner(longing: number): void {
     this.idle.wake();
     this.reunion.meet(this.time, longing);
+    // Left alone for long and hurt by it: the welcome comes with a sulk.
+    if (longing >= 0.75 && this.mood.close < 0) this.react('left_alone');
     this.contactUntil = this.time + 2.5;
     this.startBlink();
   }
@@ -418,6 +487,9 @@ export class Being {
     this.time += dt;
     this.mood = fade(this.feeling, this.time - this.feltAt, this.baseline);
     this.arrival = Math.min(1, this.arrival + dt / 1.4);
+    // Eyes shut to leave, and stay shut on the way back until they have formed.
+    const forming = this.arrival < 0.3;
+    this.shut = approach(this.shut, this.departing || forming ? 1 : 0, dt, this.departing ? 0.05 : 0.12);
     const free = this.activity === 'idle' && this.speech === undefined && !this.animations.gesturing && !this.focus;
     const p = this.posture;
     const playful = free && !reducedMotion && this.compact < 0.1 && this.compactGoal === 0;
@@ -445,6 +517,16 @@ export class Being {
     const following = this.idle.playingWithLight && !this.touch.down;
     const occupied = this.play.busy || (!following && Boolean(this.touch.gaze));
     this.idleShift = this.idle.step(dt, this.time, free, this.mood, reducedMotion || occupied);
+    this.notice(dt);
+    if (reducedMotion) this.reactions.stop();
+    const reaction = this.reactions.step(this.time);
+    this.reactionLook = reaction?.look;
+    if (reaction) {
+      const posture = { ...this.idleShift.posture };
+      for (const key of Object.keys(reaction.posture) as (keyof Posture)[]) posture[key] = (posture[key] ?? 0) + reaction.posture[key]!;
+      this.idleShift = { posture, look: this.idleShift.look, spark: reaction.spark ?? this.idleShift.spark, burst: reaction.burst ?? this.idleShift.burst };
+    }
+    if (this.idleShift.burst) this.throwSparks(...this.idleShift.burst);
     this.reunionShift = this.reunion.step(this.time);
     // Shrinking and growing back take about a second.
     this.compact += (this.compactGoal - this.compact) * (reducedMotion ? 1 : 1 - Math.exp(-dt * 4));
@@ -476,6 +558,48 @@ export class Being {
 
     for (const [amount, direction] of this.animations.sparks.splice(0)) this.throwSparks(amount, direction);
     this.move(dt);
+  }
+
+  /** Notices what happens by itself, with no adapter to say so: a long wait, the owner's face, the clock. */
+  private notice(dt: number): void {
+    if (this.activity === 'asking') {
+      this.askingFor += dt;
+      if (this.askingFor > this.impatientAt) {
+        this.impatientAt += 7;
+        this.react('waiting');
+      }
+    } else {
+      this.askingFor = 0;
+      this.impatientAt = 4.5;
+    }
+
+    const face = this.face && this.time - this.face.seen < 1 ? this.face : undefined;
+    if (face) {
+      this.faceSince ??= this.time;
+      // The camera faces the person, so their right is the image's left.
+      this.faceSide = face.x < 0.5 ? 1 : -1;
+      if (!this.faceClose && face.size > 0.45) {
+        this.faceClose = true;
+        this.react('face_near');
+      } else if (face.size < 0.36) {
+        this.faceClose = false;
+      }
+      if (this.activity === 'idle' && this.time - this.faceSince > this.stareAfter) {
+        this.stareAfter = this.time - this.faceSince + 120 + Math.random() * 60;
+        this.react('stared_at');
+      }
+    } else if (this.faceSince !== undefined && this.face && this.time - this.face.seen > 2.5) {
+      if (this.face.seen - this.faceSince > 5) this.react('face_gone', { side: this.faceSide });
+      this.faceSince = undefined;
+      this.faceClose = false;
+      this.stareAfter = 45;
+    }
+
+    if ((this.untilClock -= dt) <= 0) {
+      this.untilClock = 10;
+      const turned = this.clock.tick(new Date());
+      if (turned) this.react(turned);
+    }
   }
 
   /** Throws link particles off the body, mostly toward `direction` (degrees, 0 up). */
@@ -618,6 +742,9 @@ export class Being {
       const microY = jitter ? (Math.random() - 0.5) * 0.04 : 0;
       this.lookX = clamp((recentFace ? (0.5 - recentFace.x) * 2.6 : 0) + microX, -1, 1);
       this.lookY = clamp((recentFace ? (recentFace.y - 0.42) * 2.2 : 0) + microY, -1, 1);
+    } else if (this.reactionLook) {
+      // A reaction looks where it needs to.
+      [this.lookX, this.lookY] = this.reactionLook;
     } else if (this.directedGaze && this.activity !== 'idle') {
       // Claude chose where to look; small drifts keep it from freezing.
       const [x, y] = gazeTargets[this.directedGaze];
@@ -772,7 +899,7 @@ export class Being {
       this.nodeDepth[n] = clamp((depth + 1.05) / 2.1);
     }
 
-    const closed = this.closedness();
+    const closed = Math.max(this.closedness(), this.shut);
     const squint = this.dartAt >= 0 ? 0.25 * clamp(1 - (t - this.dartAt) / 0.1) : 0;
     const eyeSize = amplify(p.eyeSize, 1, 2);
     const eyeRadiusX = 0.12 * radiusX * eyeSize;
@@ -816,13 +943,23 @@ export class Being {
     const gift = this.play.heart;
     const pulse = 1 + 0.075 * Math.max(0, Math.sin(t * 8)) ** 3;
     const heartY = -108 - 3 * Math.sin(t * 2.2);
-    const gather = 0.12 + 0.88 * this.arrival;
-    const response = 1 - Math.exp(-14 * dt);
+    // Forming again, the eyes gather first and the web knits around them.
+    const gatherEyes = 0.12 + 0.88 * Math.min(1, this.arrival * 2.4);
+    const gatherWeb = 0.12 + 0.88 * smoothstep(0.1, 1, this.arrival);
+    // The light of what it was fades into the body's as it gathers, not at once.
+    const response = 1 - Math.exp(-(2.5 + 11.5 * this.arrival) * dt);
+    // Places in the body, collected for one step when it forms again (see enter).
+    const places = this.rematch ? new Float32Array(this.particles.length * 2) : undefined;
     const glow = Math.max(0.2, 0.6 + 0.6 * p.glow) * motion.glow;
 
     for (let i = 0; i < this.particles.length; i++) {
       const particle = this.particles[i];
       const flying = this.freeUntil[i] - this.time;
+      if (flying > 0 && places) {
+        places[i * 2] = particle.x;
+        places[i * 2 + 1] = particle.y;
+        continue;
+      }
       if (flying > 0) {
         // A spark: flies on its own, slowing and falling, fading as it goes and vanishing at the edge.
         particle.vx *= Math.exp(-sparkDrag * dt);
@@ -915,7 +1052,12 @@ export class Being {
         brightness += (0.9 - brightness) * gift;
         size += (1.12 - size) * gift;
       }
-      const k = this.stiffness[i] * gather;
+      if (places) {
+        places[i * 2] = this.width / 2 + offsetX;
+        places[i * 2 + 1] = this.height / 2 + offsetY;
+        continue;
+      }
+      const k = this.stiffness[i] * (role === 0 ? gatherEyes : gatherWeb);
       const damping = 2 * Math.sqrt(k) * (role === 0 ? 0.9 : 0.8);
       particle.vx += (k * (this.width / 2 + offsetX - particle.x) - damping * particle.vx) * dt;
       particle.vy += (k * (this.height / 2 + offsetY - particle.y) - damping * particle.vy) * dt;
@@ -924,5 +1066,19 @@ export class Being {
       particle.intensity += (clamp(brightness) - particle.intensity) * response;
       particle.radiusScale += (size - particle.radiusScale) * response;
     }
+    if (places) this.takePlaces(places);
+  }
+
+  /**
+   * Hands each place in the body to the particle nearest to it. A particle's role
+   * is fixed by its index, so the particles trade where they are instead: the
+   * dots on screen stay where they were, and none has to cross the whole body.
+   */
+  private takePlaces(places: Float32Array): void {
+    this.rematch = false;
+    const wanted: Point[] = this.particles.map((_, i) => ({ x: places[i * 2], y: places[i * 2 + 1] }));
+    const now = this.particles.map(({ x, y, vx, vy, intensity, radiusScale }) => ({ x, y, vx, vy, intensity, radiusScale }));
+    const given = matchTargets(wanted, now) as typeof now;
+    this.particles.forEach((particle, i) => Object.assign(particle, given[i]));
   }
 }

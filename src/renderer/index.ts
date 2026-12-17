@@ -38,7 +38,11 @@ async function start(): Promise<void> {
   const { notify, speakFirst, configure } = bindVoiceControl(display);
   const ownerSeen = bindCompany(display, speakFirst);
   const paintAddons = bindAddonViews(display, document.querySelector<HTMLElement>('.addons')!);
-  if (await window.anygoshi.debugMode()) startDebug(() => display.state);
+  if (await window.anygoshi.debugMode()) {
+    startDebug(() => display.state);
+    // In debug, the display's methods can be called from the console or a test, as any adapter would.
+    Object.assign(window, { anygoshiDisplay: display });
+  }
   display.showBeing();
   void display.bindHabits().catch(() => console.warn('Hábitos indisponíveis.'));
   const camera = bindCamera(face => {

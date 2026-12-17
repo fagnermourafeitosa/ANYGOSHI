@@ -388,6 +388,8 @@ canvas {
   align-items: center;
   height: 12px;
   pointer-events: none;
+  /* A drag over the screen or select-all would highlight the letters with a gray box. */
+  user-select: none;
 }
 
 .signal > span {

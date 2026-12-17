@@ -118,10 +118,16 @@ Ele reage antes de qualquer resposta, no próprio Mac, sem chamar o Claude:
 - **Ouvindo:** quando você começa a falar ele se vira para você, se inclina, fica quieto e acena nas suas pausas. O corpo ondula com o volume da sua voz.
 - **Falando:** balança com as frases da própria voz; pulsos de luz correm pela teia a cada sílaba.
 - **Olhos:** piscam em intervalos irregulares, às vezes duas vezes seguidas, e também quando o olhar dá um salto grande. Seguem seu rosto pela câmera ou o cursor.
-- **Sozinho:** em silêncio, de tempos em tempos ele se ajeita numa pose nova, olha em volta, se espreguiça, suspira ou dá uma sacudida de alegria. Quase sempre não faz nada: um bicho que nunca para cansa. O humor escolhe o que é mais provável: suspiro quando está pra baixo, sacudida só quando está feliz e animado.
+- **Sozinho:** em silêncio, de tempos em tempos ele faz uma de 16 coisas: se ajeita numa pose nova, olha em volta, se espreguiça, suspira, cantarola balançando, devaneia, se sacode soltando faíscas, espia da borda, se arruma, anda de um lado para o outro, se estufa, se encolhe ou persegue uma luz em volta de si. Quase sempre não faz nada: um bicho que nunca para cansa. O humor escolhe o que é mais provável: murcha só quando está triste, se estufa quando está orgulhoso, persegue a luz só quando está feliz e animado.
 - **Sono:** depois de uns minutos de silêncio ele fica sonolento e cochila. Se você fala, ele acorda devagar, meio grogue.
 - **Interrompido:** se você fala no meio de algo que ele fazia sozinho, ele mostra uma pequena irritação, menor quanto mais próximo de você. A resposta pode comentar a ação interrompida. Os convites baseados nos hábitos ficam fora dessa descrição.
-- **Reencontro:** quando você volta depois de um tempo longe, ele se acende e fala primeiro.
+- **Reencontro:** quando você volta depois de um tempo longe, ele se acende e fala primeiro. Se ficou horas sozinho e está magoado, vem com uma birra.
+- **O que ele sentiu:** a mudança de humor chega antes da fala, e o corpo mostra na hora: um salto com faíscas quando fica mais feliz, murcha quando fica triste, treme de animação, solta o ar quando se acalma, se aconchega, se recolhe, se estica de orgulho ou se encolhe de vergonha.
+- **Na conversa:** se anima quando você fala depois de um silêncio longo, mostra impaciência quando a resposta demora, solta uma luz que varre em volta enquanto busca na web, inclina a cabeça quando não entendeu, desaba quando algo falha e engole seco quando é interrompido.
+- **Você na câmera:** recua de olhos arregalados se você chega perto demais, acompanha até a borda quando você sai e desvia o olhar se é encarado por muito tempo.
+- **O relógio:** se espreguiça na primeira vez que você aparece de manhã, dá um pulinho na hora cheia, baixa a luz quando a noite começa e boceja de madrugada.
+
+O gatilho nunca escolhe o movimento: ele diz o que aconteceu, e o humor define com que força a reação vem. Repetida em pouco tempo, a mesma reação enfraquece.
 
 ### Conversa por voz
 
@@ -141,6 +147,8 @@ Não há texto na tela. O estado aparece no corpo e num sinal no canto superior 
 <img src="docs/images/internet.png" width="260" alt="A Torre Eiffel em partículas">
 
 Durante a fala ele vira a foto do assunto da resposta: busca na internet, recorta o assunto e forma em partículas, e volta ao corpo quando termina de falar. Um assunto abstrato vira o objeto que o representa, como uma nuvem para a previsão de chuva. Se você pedir, ele fica naquela forma.
+
+A troca não tem corte. Para virar outra coisa, ele fecha os olhos, e cada partícula leva o próprio brilho no voo, trocando pelo da figura só ao chegar; a figura se junta do centro para as bordas. Na volta, cada partícula assume o lugar do corpo mais perto de onde está, os olhos se formam primeiro, a teia se tece em volta e só então eles abrem.
 
 **Busca na web.** Perguntas que dependem do que muda (notícia, clima, cotação, resultado) passam por uma busca no [Tavily](https://tavily.com). Uma chamada pequena ao Haiku decide se a fala precisa de busca, ao mesmo tempo em que a resposta começa; se precisar, o Mac busca, a resposta é refeita com o primeiro resultado e só ela é falada. Sem a chave do Tavily, nada muda. Guarde a chave no Keychain:
 

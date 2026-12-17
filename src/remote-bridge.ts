@@ -72,6 +72,7 @@ const bridge: AnygoshiBridge = {
   onLonging: listener => on(channels.longing, listener),
   debugMode: () => invoke(channels.debug),
   onAsking: listener => on(channels.asking, listener),
+  onSearching: listener => on(channels.searching, listener),
   onEarly: listener => on(channels.early, listener),
   synthesize: text => invoke(channels.synthesize, text),
 };

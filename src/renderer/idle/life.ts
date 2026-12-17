@@ -25,6 +25,7 @@ interface Running {
   side: number;
   reach: number;
   free: number;
+  burst?: boolean;
 }
 
 /** What the silence does to the body this frame, on top of the posture. */
@@ -33,6 +34,8 @@ export interface IdleShift {
   spark?: { x: number; y: number; amount: number };
   /** Where to look, when an action looks somewhere; -1 to 1 like the gaze. */
   look?: [number, number];
+  /** Sparks to throw off the body this frame: amount and direction (degrees, 0 up). */
+  burst?: [number, number];
 }
 
 // Seconds between chances to do something, before the mood changes them.
@@ -118,13 +121,23 @@ export class IdleLife {
     const add = (key: keyof Posture, value: number) => { posture[key] = (posture[key] ?? 0) + value; };
     let spark: IdleShift['spark'];
     let look: [number, number] | undefined;
+    let burst: IdleShift['burst'];
 
     const running = this.action;
     if (running) {
       const elapsed = time - running.start;
       running.action.play(
         { progress: elapsed / running.duration, elapsed, side: running.side, reach: running.reach, free: running.free },
-        { add, spark: (x, y, amount) => { spark = { x, y, amount }; }, look: (x, y) => { look = [clamp(x, -1, 1), clamp(y, -1, 1)]; } },
+        {
+          add,
+          spark: (x, y, amount) => { spark = { x, y, amount }; },
+          look: (x, y) => { look = [clamp(x, -1, 1), clamp(y, -1, 1)]; },
+          burst: (amount, direction = 0) => {
+            if (running.burst) return;
+            running.burst = true;
+            burst = [amount, direction];
+          },
+        },
       );
     }
 
@@ -149,7 +162,7 @@ export class IdleLife {
       add('size', 0.04 * amount);
       add('eyeSmile', -0.3 * amount);
     }
-    return { posture, look, spark };
+    return { posture, look, spark, burst };
   }
 
   /**
@@ -189,6 +202,11 @@ export class IdleLife {
     if (this.drowsy > 0) this.waking = true;
     this.action = undefined;
     this.quietFor = 0;
+  }
+
+  /** Seconds since anyone last spoke. */
+  get quiet(): number {
+    return this.quietFor;
   }
 
   /** True while dozing or asleep, so blinks can slow down. */

@@ -25,12 +25,23 @@ export class Particle implements Point {
   cycle = Math.random() * this.period;
   target?: Point;
   flight = 0;
+  // The light and size it had when it left for a new shape: it keeps them on the
+  // way and trades them for the new shape's as it arrives.
+  carriedLight?: number;
+  carriedSize = 1;
 
   constructor(public x: number, public y: number) {}
 
-  steerTo(point: Point): void {
+  /** `delay`: seconds it waits, drifting, before flying to the point. */
+  steerTo(point: Point, delay = 0.065 * this.phase): void {
     this.target = point;
-    this.flight = -0.065 * this.phase;
+    this.flight = -delay;
+  }
+
+  /** Remembers how it looks now, to change into the new shape's light along its flight. */
+  carry(): void {
+    this.carriedLight = this.intensity;
+    this.carriedSize = this.radiusScale;
   }
 }
 
@@ -41,6 +52,8 @@ export class Swarm {
   private tone?: Float32Array;
   private edges?: EdgeVisibility;
   private time = 0;
+  // Silhouettes worked out ahead of the moment they are shown (see prepare).
+  private readonly prepared = new WeakMap<object, { shape: Shape; edges?: EdgeVisibility }>();
   spacing = 3;
 
   constructor(readonly width: number, readonly height: number, count: number) {
@@ -49,17 +62,57 @@ export class Swarm {
     this.grid = new SeparationGrid(width, height, count, 6);
   }
 
-  show(content: Content): boolean {
+  private build(content: Content): { shape: Shape; edges?: EdgeVisibility } {
+    const ready = typeof content === 'string' ? undefined : this.prepared.get(content);
+    if (ready) return ready;
     const { image, edges } = compose(this.width, this.height, content);
-    const next = new Shape(image, typeof content === 'object');
+    const built = { shape: new Shape(image, typeof content === 'object'), edges };
+    if (typeof content !== 'string') this.prepared.set(content, built);
+    return built;
+  }
+
+  /**
+   * Works out a picture's silhouette before it is shown. It takes a moment, and
+   * done at the instant of the change it would freeze the first frames of the flight.
+   */
+  prepare(content: Exclude<Content, string>): void {
+    this.build(content);
+  }
+
+  /**
+   * Flies into a new shape. `everyone`: the particles were something else (the
+   * body), so all of them go, and none is left wandering where the body was.
+   */
+  show(content: Content, everyone = false): boolean {
+    const { shape: next, edges } = this.build(content);
     if (!next.pixels.length) return false;
     this.shape = next;
     this.tone = next.tone;
     this.edges = edges;
+    if (everyone) {
+      for (const p of this.particles) {
+        if (p.cycle < driftDuration) p.cycle = driftDuration + Math.random() * (p.period - driftDuration);
+      }
+    }
     const joining = this.particles.filter(p => p.cycle >= driftDuration);
     const targets = matchTargets(joining, next.sample(joining.length));
-    joining.forEach((particle, i) => particle.steerTo(targets[i]));
+    // The shape gathers from its middle outward: the farther a place is from the
+    // center, the later its particle leaves.
+    const centerX = this.width / 2;
+    const centerY = this.height / 2;
+    const reach = Math.hypot(centerX, centerY);
+    joining.forEach((particle, i) => {
+      const target = targets[i];
+      const out = Math.hypot(target.x - centerX, target.y - centerY) / reach;
+      particle.steerTo(target, 0.5 * out + 0.02 * particle.phase);
+      particle.carry();
+    });
     return true;
+  }
+
+  /** The particles take their look as it is now: call it when they are handed over late. */
+  carry(): void {
+    for (const p of this.particles) if (p.target) p.carry();
   }
 
   /**
@@ -165,8 +218,19 @@ export class Swarm {
         : 0.18 + 0.82 * coverage * shade ** 0.9;
       const visibility = edges ? edges.columns[displayX] * edges.rows[displayY] : 1;
       const radiusScale = shade === undefined ? 1 : 0.86 + 0.24 * shade;
-      p.intensity += (brightness * visibility - p.intensity) * lightResponse;
-      p.radiusScale += (radiusScale - p.radiusScale) * response;
+      let light = brightness * visibility;
+      let size = radiusScale;
+      if (p.target && p.carriedLight !== undefined) {
+        // On the way it still looks like what it left; the new light comes as it lands.
+        const arrived = clamp((p.flight / flightDuration - 0.3) / 0.7);
+        const mix = arrived * arrived * (3 - 2 * arrived);
+        light = p.carriedLight + (light - p.carriedLight) * mix;
+        size = p.carriedSize + (size - p.carriedSize) * mix;
+      } else {
+        p.carriedLight = undefined;
+      }
+      p.intensity += (light - p.intensity) * lightResponse;
+      p.radiusScale += (size - p.radiusScale) * response;
     }
   }
 }

@@ -35,6 +35,7 @@ export const channels = {
   announce: 'voice:announce',
   early: 'voice:early',
   asking: 'voice:asking',
+  searching: 'voice:searching',
   remembered: 'memory:remembered',
   greet: 'company:greet',
   look: 'company:look',
@@ -71,6 +72,8 @@ export interface AnygoshiBridge {
   onDevProgress(listener: (tool: string, detail: string) => void): void;
   /** Called when a turn goes to Claude, as opposed to one answered locally. */
   onAsking(listener: () => void): void;
+  /** Called when a reply needs a web search first, as the search starts. */
+  onSearching(listener: () => void): void;
   /** Called while a reply is still being written, once its speech and picture are known. */
   onEarly(listener: (early: EarlyReply) => void): void;
   /** Renders a piece of speech as WAV bytes; one already started for this turn is reused. */

@@ -200,6 +200,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
     if (event.code === 'Space' && playback && !document.querySelector('dialog[open]')) {
       event.preventDefault();
       playback.abort();
+      display.react('interrupted');
     }
   }, true);
 
@@ -228,6 +229,8 @@ export function bindVoiceControl(display: Display): VoiceControl {
       void preparePicture(early.image_url, early.image_search).then(form => {
         picture = form;
         pictureLoading = false;
+        // Its silhouette is worked out now, not at the word that shows it.
+        if (form) display.prepare(form.form);
       });
     }
 
@@ -418,6 +421,9 @@ export function bindVoiceControl(display: Display): VoiceControl {
     text.say('[IA] pensando…');
     display.setActivity('asking');
   });
+  window.anygoshi.onSearching(() => {
+    if (turnRunning && !display.focused) display.react('searching');
+  });
 
   // The early part of the reply being written, for the turn waiting for it.
   let onEarly: ((early: EarlyReply) => void) | undefined;
@@ -441,6 +447,8 @@ export function bindVoiceControl(display: Display): VoiceControl {
       const first = await Promise.race([early, outcome.then(() => undefined)]);
       onEarly = undefined;
       const full = outcome.then(done => 'result' in done ? done.result.reply : undefined);
+      // How the exchange made it feel shows in the body before the words.
+      if (first?.feeling) display.feel(first.feeling);
       const speaking = first ? speak(first, full, photoShown) : undefined;
 
       // Attach an error handler before waiting for the rest of a long answer.
@@ -453,6 +461,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
         const { transcript, reply, mood, notice } = done.result;
         if (done.result.baseline) display.setBaseline(done.result.baseline);
         if (mood) display.setMood(mood);
+        if (!first?.feeling && reply?.mood) display.feel(reply.mood);
         debugTurn({ change: reply?.mood, timing: done.result.timing, picture: reply?.moments.some(moment => moment.form === 'image') ? 'buscando…' : 'nenhuma' });
         if (!speaking) {
           if (done.result.said !== undefined) {
@@ -464,6 +473,8 @@ export function bindVoiceControl(display: Display): VoiceControl {
             if (done.result.said) await speak(localLine(done.result.said), Promise.resolve(undefined), true);
             else {
               display.setActivity('idle');
+              // With a wake word the microphone hears everything; only without one is a lost phrase worth a reaction.
+              if (done.result.unheard && !wake) display.react('unheard');
               text.close();
             }
           } else if (reply) {
@@ -471,13 +482,17 @@ export function bindVoiceControl(display: Display): VoiceControl {
           } else {
             // A turn that failed leaves the body where it is: only "new conversation" resets it.
             display.setActivity('idle');
-            if (notice) notify(notice);
+            if (notice) {
+              display.react('failed');
+              notify(notice);
+            }
           }
         }
       }
       if (speaking) await speaking;
     } catch (error) {
       display.setActivity('idle');
+      display.react('failed');
       // A failing synthesizer cannot speak its own error.
       if (!playback) notify('Não foi possível processar a fala.');
       else text.close();
@@ -518,7 +533,10 @@ export function bindVoiceControl(display: Display): VoiceControl {
 
   const listener = new VoiceListener({
     onSpeechStart() {
-      if (turnRunning && interrupt) playback?.abort();
+      if (turnRunning && interrupt && playback) {
+        playback.abort();
+        display.react('interrupted');
+      }
       hearing = true;
       window.clearTimeout(quietTimer);
       if (!held && !display.showingBeing) display.showBeing();

@@ -128,7 +128,12 @@ export function earlyReply(snapshot: string): EarlyReply | undefined {
     }
   };
   const speech = field('speech');
-  return speech ? { speech, emoji: '', image_url: field('image_url'), image_search: field('image_search'), color: field('color') } : undefined;
+  // The mood change is the first thing written; its numbers are complete by now.
+  const feeling = Object.fromEntries(moodNames.flatMap(name => {
+    const value = Number(new RegExp(`"${name}"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)`).exec(snapshot)?.[1]);
+    return Number.isFinite(value) ? [[name, value]] : [];
+  }));
+  return speech ? { speech, emoji: '', image_url: field('image_url'), image_search: field('image_search'), color: field('color'), feeling } : undefined;
 }
 
 export interface Conversation {
@@ -138,7 +143,7 @@ export interface Conversation {
    * the speech and the picture are known.
    * `photo`: a JPEG from the camera that Anygoshi sees with the words.
    */
-  reply(transcript: string, signal: AbortSignal, before?: string, onEarly?: (early: EarlyReply) => void, photo?: Uint8Array, onSentence?: (text: string) => void): Promise<{ reply: VoiceReply; mood: Mood }>;
+  reply(transcript: string, signal: AbortSignal, before?: string, onEarly?: (early: EarlyReply) => void, photo?: Uint8Array, onSentence?: (text: string) => void, onSearch?: () => void): Promise<{ reply: VoiceReply; mood: Mood }>;
   /** Forgets everything said so far. */
   reset(): void;
 }
@@ -191,7 +196,7 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
   const system = dev ? `${instructions}\n\n${devInstructions}` : instructions;
 
   return {
-    async reply(transcript, signal, before, onEarly, photo, onSentence) {
+    async reply(transcript, signal, before, onEarly, photo, onSentence, onSearch) {
       meter.check();
       // Start a fresh prefix rather than modifying a signed chain. Keep the
       // last two spoken exchanges without buying a separate summary.
@@ -275,6 +280,7 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
         if (response) account(response.usage);
         await decided;
         if (query) {
+          onSearch?.();
           const found = await webSearch(query, signal);
           exchange[0] = { role: 'user', content: `${context}\n[the app searched the web for "${query}"]\n${found}\n[answer with what was found, and show what the answer is about as an image while you say it, naming it in image_search]` };
           continue;

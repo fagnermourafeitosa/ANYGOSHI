@@ -120,6 +120,8 @@ export interface EarlyReply {
   image_url: string;
   image_search: string;
   color: string;
+  /** How the exchange moved the mood, feeling by feeling: known first, so the body can show it before the words. */
+  feeling?: Partial<Feelings>;
 }
 
 // A sentence shorter than this many words joins the next one, so each piece
@@ -173,4 +175,6 @@ export interface VoiceTurn {
   /** How long transcribing and replying took, in milliseconds. */
   timing?: { hearMs: number; thinkMs: number };
   notice?: string;
+  /** There was a voice, and nothing could be made of it. */
+  unheard?: true;
 }

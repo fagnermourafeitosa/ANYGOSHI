@@ -155,7 +155,7 @@ function openDisplay(life: Life): void {
     if (raw && !transcript) return { transcript, said: 'Estou ouvindo.' };
     const hearMs = Date.now() - heard;
     // Noise the transcriber made nothing of: no answer, not even a notice.
-    if (!transcript) return { transcript, said: '' };
+    if (!transcript) return { transcript, said: '', unheard: true };
     const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
     if (dev !== true) life.heard();
     // An addon may answer on its own, with no call to Claude.
@@ -206,7 +206,7 @@ function openDisplay(life: Life): void {
         prefetch.startSpeech(early.speech);
         if (early.image_url || early.image_search) prefetch.startPicture(early.image_url, early.image_search);
         send(channels.early, early);
-      }, photo, text => prefetch.startSpeech(text));
+      }, photo, text => prefetch.startSpeech(text), () => send(channels.searching));
       const thinkMs = Date.now() - started;
       if (dev !== true) life.record(heardAs, reply);
       void addons.act(reply.addons);

@@ -8,6 +8,7 @@ import { Content } from './particles/composition';
 import { Foreground, prepareForeground } from './particles/foreground';
 import type { AnygoshiTriggers, SurfacePoint } from '../triggers';
 import { SurfaceInput } from './surface-input';
+import type { Trigger, TriggerDetail } from './reactions/reaction';
 import { Presence } from './particles/presence';
 import { Swarm } from './particles/swarm';
 import { Face, FaceTones, loadFrame, overlays, registerFrame, Tone, toneKey } from './portrait';
@@ -21,6 +22,8 @@ export class Display implements AnygoshiTriggers {
   readonly being = new Being(this.swarm.particles, displaySize, displaySize);
   private readonly input = new SurfaceInput();
   private beingVisible = false;
+  // Seconds the body still has before its particles fly off to a new form: time to close the eyes.
+  private leaving = 0;
   private clockVisible = true;
   private clockText = '';
   // Bumped by every request so a slow image or portrait load never overrides a newer one.
@@ -69,7 +72,11 @@ export class Display implements AnygoshiTriggers {
     this.face = undefined;
     this.clockVisible = false;
     this.presence.active = false;
-    if (!this.beingVisible) {
+    if (this.leaving > 0) {
+      // The particles had not left yet: it simply stays.
+      this.leaving = 0;
+      this.being.stay();
+    } else if (!this.beingVisible) {
       this.being.stopAnimations();
       this.being.enter();
     }
@@ -85,7 +92,7 @@ export class Display implements AnygoshiTriggers {
   showClock(): void {
     this.revision++;
     this.face = undefined;
-    this.beingVisible = false;
+    this.leaveBody();
     this.presence.active = false;
     this.clockVisible = true;
     this.clockText = '';
@@ -97,7 +104,7 @@ export class Display implements AnygoshiTriggers {
     if (!this.clockVisible) return;
     const time = new Date().toTimeString().slice(0, 5);
     if (time === this.clockText) return;
-    this.swarm.show(time);
+    this.swarm.show(time, this.leaving > 0);
     this.announce(time);
     this.clockText = time;
   }
@@ -262,6 +269,16 @@ export class Display implements AnygoshiTriggers {
     this.being.meetOwner(longing);
   }
 
+  /** Something happened that the body may answer (see reactions/). */
+  react(trigger: Trigger, detail?: TriggerDetail): void {
+    this.being.react(trigger, detail);
+  }
+
+  /** How a reply moved the mood: the body shows the strongest change at once. */
+  feel(change: Partial<Mood>): void {
+    this.being.feel(change);
+  }
+
   /** Its resting mood, where the feelings settle. */
   setBaseline(baseline: Mood): void {
     this.being.setBaseline(baseline);
@@ -305,10 +322,15 @@ export class Display implements AnygoshiTriggers {
   step(dt: number, reducedMotion: boolean): void {
     if (dt <= 0) return;
     const pointer = this.input.sample();
-    if (this.beingVisible) {
+    if (this.beingVisible || this.leaving > 0) {
       const steps = Math.ceil(dt * 60);
       for (let i = 0; i < steps; i++) this.being.step(dt / steps, pointer, reducedMotion);
       this.swarm.spacing += (2.6 - this.swarm.spacing) * (1 - Math.exp(-4 * dt));
+      if (this.leaving > 0) {
+        this.leaving -= dt;
+        // Handed over as they look now, eyes closed.
+        if (this.leaving <= 0) this.swarm.carry();
+      }
       return;
     }
     if (!reducedMotion) this.face?.step(dt);
@@ -332,10 +354,26 @@ export class Display implements AnygoshiTriggers {
     if (mood) this.face.setMood(mood);
   }
 
-  private show(content: Content, label: string): boolean {
-    if (!this.swarm.show(content)) return false;
-    this.face = undefined;
+  /** The body starts to leave for another form. True when it was the body. */
+  private leaveBody(): boolean {
+    const was = this.beingVisible || this.leaving > 0;
+    if (this.beingVisible) {
+      this.leaving = 0.26;
+      this.being.leave();
+    }
     this.beingVisible = false;
+    return was;
+  }
+
+  /** Works out a picture's silhouette ahead of the moment it is shown. */
+  prepare(form: Foreground): void {
+    this.swarm.prepare(form);
+  }
+
+  private show(content: Content, label: string): boolean {
+    if (!this.swarm.show(content, this.beingVisible || this.leaving > 0)) return false;
+    this.face = undefined;
+    this.leaveBody();
     this.clockVisible = false;
     // Only photos breathe and look at the pointer.
     this.presence.active = typeof content === 'object';
