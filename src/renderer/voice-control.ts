@@ -458,6 +458,8 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
   async function runTurn(ask: () => ReturnType<typeof window.anygoshi.converse>): Promise<void> {
     if (turnRunning) return;
     turnRunning = true;
+    // Holding drops whatever was half heard: left as hearing, it would never listen again.
+    hearing = false;
     listener.hold();
     reset.disabled = true;
     try {

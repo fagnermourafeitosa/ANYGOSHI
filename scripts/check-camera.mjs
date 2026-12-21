@@ -60,4 +60,16 @@ assert.deepEqual(await learnFace(),[]);
 await focus(false);
 await focus(true);
 assert.equal(active,0);
+// Not opened the first time, it is tried again without a word.
+let asked=0; const told=[];
+window.anygoshi.requestCamera=async()=>++asked>1;
+const again=bindCamera(()=>{},error=>told.push(error));
+again.setEnabled(true); again.setActive(true);
+await tick();
+assert.equal(active,0);
+await new Promise(resolve=>setTimeout(resolve,1700));
+assert.equal(active,1);
+assert.deepEqual(told,[]);
+again.setActive(false);
+assert.equal(active,0);
 console.log('Camera lifecycle checks passed.');

@@ -12,6 +12,9 @@ import { findFaces } from './find-faces';
 import { framePortrait } from './photo-framing';
 
 const intervalMs = 150;
+// A camera that did not open is tried again: the screen may only just be reaching the Mac.
+const retryMs = 1_500;
+const failuresToTell = 3;
 
 export class CameraDenied extends Error {}
 
@@ -65,6 +68,8 @@ const focused = () => !document.hidden && document.hasFocus();
 export function bindCamera(onFace: OnFace, onError: (error: unknown) => void, onSight: (sight: Sight) => void = () => {}) {
   let enabled = false;
   let active = false;
+  let failures = 0;
+  let retry: number | undefined;
   function turnOff(): void {
     if (!watching) return;
     watching.abort();
@@ -74,14 +79,20 @@ export function bindCamera(onFace: OnFace, onError: (error: unknown) => void, on
   function turnOn(): void {
     if (!session || watching) return;
     const mine = watching = new AbortController();
-    void watchFace(mine.signal, onFace, onSight).catch(error => {
+    void watchFace(mine.signal, onFace, onSight).then(() => { failures = 0; }, error => {
       if (mine.signal.aborted) return;
       turnOff();
       learning?.finish();
-      onError(error);
+      failures++;
+      // The person said no: asking again would not change that.
+      const refused = error instanceof DOMException && error.name === 'NotAllowedError';
+      if (refused || failures === failuresToTell) onError(error);
+      if (!refused) retry = window.setTimeout(sync, retryMs * Math.min(failures, 10));
     });
   }
   function stop(): void {
+    window.clearTimeout(retry);
+    failures = 0;
     const interrupted = watching !== undefined;
     session?.abort();
     session = undefined;
