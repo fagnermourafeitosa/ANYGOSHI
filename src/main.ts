@@ -207,7 +207,7 @@ function openDisplay(life: Life): void {
         return { transcript, look: true, timing: { hearMs, thinkMs: 0 } };
       }
 
-      return { transcript, said: local.say, form: local.form, timing: { hearMs, thinkMs: 0 } };
+      return { transcript, said: local.say, form: local.form, clock: local.clock, timing: { hearMs, thinkMs: 0 } };
     }
     if (meter.settings().offline) return { transcript, said: 'Estou no modo local. Posso ajudar com o timer, o pomodoro e a galeria.' };
     return answer(transcript, dev === true, doing, hearMs);
@@ -252,7 +252,7 @@ function openDisplay(life: Life): void {
         else life.record(heardAs, reply);
       }
       void addons.act(reply.addons);
-      const form = reply.command?.trim() ? addons.run(reply.command) : undefined;
+      const shown = reply.command?.trim() ? addons.run(reply.command) : undefined;
       // For tuning the prompt: ANYGOSHI_LOG_REPLIES=1 prints every reply with its time.
       if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: thinkMs, reply }, null, 1));
       if (debug) {
@@ -261,7 +261,7 @@ function openDisplay(life: Life): void {
         console.log(`        humor Δ ${change || 'nenhum'}${reply.mood.why ? ` (${reply.mood.why})` : ''} → agora: ${describeMood(mood)}`);
         console.log(`        formas ${reply.moments.map(moment => moment.form).join(',')}${reply.keep_form ? ' (fica)' : ''}${reply.moments.some(moment => moment.animations.some(a => a.hold)) ? ' · forma presa' : ''}${reply.color ? ` · cor ${reply.color}` : ''}${reply.image_url || reply.image_search ? ` · imagem "${reply.image_search}" ${reply.image_url}` : ''}`);
       }
-      return { transcript: heardAs, reply, form, mood, baseline: self.mood.baseline, timing: { hearMs, thinkMs } };
+      return { transcript: heardAs, reply, ...shown, mood, baseline: self.mood.baseline, timing: { hearMs, thinkMs } };
     } catch (error) {
       console.error('Falha ao gerar a resposta.', error);
       return { transcript: heardAs, notice: noticeFor(error) };

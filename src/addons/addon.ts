@@ -9,7 +9,7 @@
 // - show its state on screen (see renderer/addons/).
 // To add one, write a folder here and list it in index.ts; nothing else changes.
 import type { z } from 'zod';
-import type { SavedForm } from '../voice';
+import type { ClockChange, SavedForm } from '../voice';
 
 /** What an addon answers to words it understood. */
 export interface Heard {
@@ -19,6 +19,10 @@ export interface Heard {
   look?: true;
   /** A saved picture to turn into. */
   form?: SavedForm;
+  /** The body turns into the clock, or back. */
+  clock?: ClockChange;
+  /** `say` is the answer itself, so it is said even when Claude passed the request on. */
+  tells?: true;
   /** Understood, but it could not be done; `say` tells why. */
   missed?: true;
 }

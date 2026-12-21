@@ -8,7 +8,7 @@
 // its own code and research and proposes specs. New conversation: Claude
 // forgets everything, in both modes. Text goes to the drawer that slides
 // out under the device.
-import { type EarlyReply, type Moment, parseColor, type SavedForm, sentences, type VoiceReply, type VoiceTurn } from '../voice';
+import { type ClockChange, type EarlyReply, type Moment, parseColor, type SavedForm, sentences, type VoiceReply, type VoiceTurn } from '../voice';
 import type { Display } from './display';
 import { emojiForeground, Foreground, prepareForeground } from './particles/foreground';
 import { debugTurn } from './debug';
@@ -480,12 +480,16 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
       speaking?.catch(() => undefined);
       const done = await outcome;
       let kept: SavedForm | undefined;
+      let clockAfter: ClockChange | undefined;
       if ('error' in done) {
         if (!speaking) throw done.error;
         console.warn('A resposta falhou depois de começar a falar.', done.error);
       } else {
         const { transcript, reply, mood, notice } = done.result;
-        if (reply) kept = done.result.form;
+        if (reply) {
+          kept = done.result.form;
+          clockAfter = done.result.clock;
+        }
         waiting = done.result.waiting === true;
         if (done.result.baseline) display.setBaseline(done.result.baseline);
         if (mood) display.setMood(mood);
@@ -496,6 +500,11 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
             // Answered locally by an addon: maybe a kept picture to become, a short line, or silence.
             if (done.result.form) await showSaved(done.result.form);
             if (done.result.glimpse) await glimpse(done.result.glimpse);
+            const { clock } = done.result;
+            // Before the line, so the time is on screen while it is said.
+            if (clock === 'glance') display.showClock();
+            else if (clock) applyClock(clock);
+            const shownAt = performance.now();
             if (done.result.said) await speak(localLine(done.result.said), Promise.resolve(undefined), true);
             else {
               display.setActivity('idle');
@@ -503,6 +512,7 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
               if (done.result.unheard && !wake) display.react('unheard');
               text.close();
             }
+            if (clock === 'glance' && !display.clockKept) await endGlance(shownAt);
           } else if (reply) {
             await speak(reply, Promise.resolve(reply), photoShown);
           } else {
@@ -518,6 +528,10 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
       if (speaking) await speaking;
       // A kept picture asked for in words only Claude understood comes once it has spoken.
       if (kept) await showSaved(kept);
+      if (clockAfter === 'glance') {
+        display.showClock();
+        await endGlance(performance.now());
+      } else if (clockAfter) applyClock(clockAfter);
     } catch (error) {
       display.setActivity('idle');
       display.react('failed');
@@ -531,6 +545,8 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
       photoShown = false;
       turnRunning = false;
       reset.disabled = false;
+      if (held) display.clockKept = false;
+      else if (!pending && !meeting) display.restoreClock();
       if (!hearing) listener.release();
       else display.setActivity('listening');
       waitForQuiet();
@@ -554,6 +570,19 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
       if (notes.length) announceNext();
       else sayNext();
     }
+  }
+
+  function applyClock(clock: ClockChange): void {
+    held = undefined;
+    if (clock === 'keep') display.keepClock();
+    else display.releaseClock();
+  }
+
+  /** The clock seen long enough to read, the body comes back. */
+  async function endGlance(shownAt: number): Promise<void> {
+    const left = minFormMs - (performance.now() - shownAt);
+    if (left > 0) await new Promise(resolve => setTimeout(resolve, left));
+    if (display.showingClock && !display.clockKept) display.showBeing();
   }
 
   /** Becomes a picture for a while, looking at the owner, without a word. */
@@ -589,7 +618,7 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
       }
       hearing = true;
       window.clearTimeout(quietTimer);
-      if (!held && !display.showingBeing) display.showBeing();
+      if (!held && !display.clockKept && !display.showingBeing) display.showBeing();
       display.setActivity('listening');
       text.say('ouvindo…');
     },
@@ -698,6 +727,7 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
   reset.addEventListener('click', async () => {
     const baseline = await window.anygoshi.resetConversation();
     held = undefined;
+    display.clockKept = false;
     if (!display.showingBeing) display.showBeing();
     display.relax();
     display.forgetAnimations();

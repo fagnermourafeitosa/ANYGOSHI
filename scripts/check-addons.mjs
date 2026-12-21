@@ -34,8 +34,8 @@ try {
   assert.match(addons.hear('Mostra a Paula, por favor').say, /foto de Paula\./);
 
   // Claude's rewording: the picture comes back, and only failures are said.
-  assert.equal(addons.run('mostra foto de Marta').label, 'Marta');
-  assert.equal(addons.run('mostra foto de Marca').label, 'Marta');
+  assert.equal(addons.run('mostra foto de Marta').form.label, 'Marta');
+  assert.equal(addons.run('mostra foto de Marca').form.label, 'Marta');
   assert.deepEqual(said, []);
   addons.run('cancela o timer');
   addons.run('faz um café');
@@ -47,6 +47,19 @@ try {
   assert.ok(addons.hear('Que horas são?').say);
   assert.ok(addons.hear('Que dia é hoje?').say);
   assert.equal(addons.hear('Que horas é o jogo do Brasil?'), undefined);
+
+  // The clock by voice: a glance with the time, or kept until asked to leave.
+  assert.equal(addons.hear('Que horas são?').clock, 'glance');
+  assert.equal(addons.hear('Pode voltar'), undefined);
+  for (const text of ['Mostre o Relógio.', 'Vira relógio', 'Vira um relógio', 'Mostra o Relógio pra mim', 'Quero ver o relógio', 'Fica no modo relógio', 'Relógio', 'Vira relojo']) assert.equal(addons.hear(text)?.clock, 'keep', text);
+  assert.equal(addons.hear('Pode voltar').clock, 'leave');
+  assert.equal(addons.hear('Pode voltar'), undefined);
+  assert.equal(addons.hear('Tira o relógio').clock, 'leave');
+  for (const text of ['Mostra um relógio de pulso', 'Comprei um relógio', 'Mostra a foto do relógio']) assert.equal(addons.hear(text)?.clock, undefined, text);
+  assert.equal(addons.run('vira relógio').clock, 'keep');
+  said.length = 0;
+  assert.equal(addons.run('que horas são').clock, 'glance');
+  assert.match(said[0], /^(?:São|É) /);
   // Asking about the pomodoro does not start one.
   for (const text of ['O que é um pomodoro?', 'Como eu uso o pomodoro?', 'Você sabe fazer pomodoro?']) assert.equal(addons.hear(text), undefined, text);
   assert.match(addons.hear("Abre o promo d'ouro").say, /Pomodoro aberto/);

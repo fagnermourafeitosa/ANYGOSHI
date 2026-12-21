@@ -207,7 +207,9 @@ Não precisa decorar comandos. Pergunte "o que você pode fazer?", "como eu guar
 
 ### Hora e data
 
-"Que horas são?" e "que dia é hoje?" são respondidos na hora pelo relógio do Mac, sem o Claude.
+"Que horas são?" e "que dia é hoje?" são respondidos na hora pelo relógio do Mac, sem o Claude. Ao dizer as horas, ele vira o relógio por alguns segundos.
+
+"Vira relógio" ou "mostra o relógio" deixam ele assim. Se vocês conversam, ele volta ao corpo para responder e depois vira relógio de novo. "Pode voltar" ou "tira o relógio" trazem o bichinho de volta. Com o microfone fechado pelo silêncio, toque no botão do microfone antes de pedir.
 
 ### Timer
 
@@ -251,7 +253,7 @@ Nomes curtos precisam bater exato; nomes longos aceitam um pequeno erro de trans
 
 <img src="docs/images/anygoshi.gif" width="240" alt="O bichinho se transforma em relógio e texto">
 
-Além do corpo, as partículas formam o relógio (Esc), um texto colado (⌘V), a silhueta de uma imagem colada, com os tons dela, e um retrato com expressões (⇧⌘P). Sobre uma foto, a figura respira e se inclina na direção do cursor.
+Além do corpo, as partículas formam o relógio (Esc ou "vira relógio"), um texto colado (⌘V), a silhueta de uma imagem colada, com os tons dela, e um retrato com expressões (⇧⌘P). Sobre uma foto, a figura respira e se inclina na direção do cursor.
 
 #### Controles
 
@@ -263,7 +265,7 @@ Além do corpo, as partículas formam o relógio (Esc), um texto colado (⌘V), 
 | ⇧⌘P | mostra o retrato |
 | Espaço | interrompe a fala ou avança a expressão do retrato em silêncio |
 | ⌘, | abre ajustes, consumo e memória |
-| Esc | alterna entre o relógio e o bichinho |
+| Esc, ou "vira relógio" e "pode voltar" | alterna entre o relógio e o bichinho |
 | Arrastar pela moldura ou pelo topo da tela | move a janela no Mac |
 | Clicar e arrastar | faz carinho no bichinho ou empurra partículas de uma imagem |
 | Botão do microfone | desliga e religa o microfone |

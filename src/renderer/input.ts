@@ -79,8 +79,8 @@ export function bindShortcuts(display: Display): void {
       event.preventDefault();
       if (!event.repeat) display.nextExpression();
     } else if (event.key === 'Escape') {
-      if (display.showingClock) display.showBeing();
-      else display.showClock();
+      if (display.showingClock) display.releaseClock();
+      else display.keepClock();
     }
   });
 }

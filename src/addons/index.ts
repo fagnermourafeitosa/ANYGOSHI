@@ -9,11 +9,10 @@ import { gallery } from './gallery';
 import { photo } from './photo';
 import { pomodoro } from './pomodoro';
 import { timer } from './timer';
-import type { SavedForm } from '../voice';
 import { words } from './words';
 
 /** Every addon, in the order they hear the owner. */
-export const addonModules: readonly AddonModule[] = [pomodoro, gallery, timer, clock, agenda, photo];
+export const addonModules: readonly AddonModule[] = [pomodoro, clock, gallery, timer, agenda, photo];
 
 /** The addons' fields of Claude's reply, as one object. */
 export const addonReplyField = z.object(Object.fromEntries(
@@ -76,14 +75,14 @@ export function createAddons(io: AddonIO) {
 
     /**
      * Does what the owner asked in words the addons missed, as Claude worded it
-     * again. The reply already says what is being done, so only a failure is said.
-     * Returns a picture to turn into, when that was the request.
+     * again. The reply already says what is being done, so only a failure or the
+     * answer itself is said. Returns what the body turns into, when that was the request.
      */
-    run(command: string): SavedForm | undefined {
+    run(command: string): Pick<Heard, 'form' | 'clock'> {
       const answer = this.hear(command, true);
       if (!answer || answer.look) io.say('Não consegui fazer isso.');
-      else if (answer.missed) io.say(answer.say);
-      return answer?.form;
+      else if (answer.missed || answer.tells) io.say(answer.say);
+      return { form: answer?.form, clock: answer?.clock };
     },
 
     /** The addons' state in words, for Claude's turn. */

@@ -161,6 +161,9 @@ export interface SavedForm {
   aspectRatio: number;
 }
 
+/** The clock on screen: shown for a moment, kept until asked to leave, or gone. */
+export type ClockChange = 'glance' | 'keep' | 'leave';
+
 export interface VoiceTurn {
   transcript: string;
   reply?: VoiceReply;
@@ -180,6 +183,8 @@ export interface VoiceTurn {
   waiting?: boolean;
   /** A saved picture to turn into: at once when answered locally, after the speech in a reply. */
   form?: SavedForm;
+  /** The body turns into the clock, or back. */
+  clock?: ClockChange;
   /** Search words for a picture to become for a moment, looking at the owner, without a word. */
   glimpse?: string;
   /** How long transcribing and replying took, in milliseconds. */

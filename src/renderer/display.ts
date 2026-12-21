@@ -26,6 +26,8 @@ export class Display implements AnygoshiTriggers {
   private leaving = 0;
   private clockVisible = true;
   private clockText = '';
+  /** The owner asked it to stay as the clock: it speaks with its body and then goes back to it. */
+  clockKept = false;
   // Bumped by every request so a slow image or portrait load never overrides a newer one.
   private revision = 0;
   private face?: Face;
@@ -97,6 +99,24 @@ export class Display implements AnygoshiTriggers {
     this.clockVisible = true;
     this.clockText = '';
     this.tick();
+  }
+
+  /** Stays as the clock until released. */
+  keepClock(): void {
+    this.clockKept = true;
+    this.showClock();
+  }
+
+  /** The clock is no longer wanted: back to the body. */
+  releaseClock(): void {
+    this.clockKept = false;
+    if (this.clockVisible) this.showBeing();
+  }
+
+  /** After speaking with its body, it is the clock again when it was asked to stay so. */
+  restoreClock(): void {
+    if (this.focused) this.clockKept = false;
+    else if (this.clockKept && this.beingVisible) this.showClock();
   }
 
   /** Redraws the clock when the minute changes. Call it periodically. */
