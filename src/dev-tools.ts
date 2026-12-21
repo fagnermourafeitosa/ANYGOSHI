@@ -1,47 +1,55 @@
-// The local tools of dev mode, run by the app when Claude calls them: list,
-// search and read Anygoshi's own code and research, keep a draft of an idea, and
+// The local tools of dev mode, run by the app when Claude calls them: glob,
+// grep and read, shaped like a coding harness's, over Anygoshi's own code and research, keep a draft of an idea, and
 // write a proposal as a spec. Nothing else. Reading is confined to the folders
 // below; writing only creates specs and creates or appends to drafts in
 // specs/drafts/, never deletes or touches code. implement_spec hands a spec to
 // a background Claude Code session on a branch of its own (see dev-jobs.ts). Paths come from Claude, so
 // each one is resolved and checked against those roots before use.
 import { appendFile, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, matchesGlob, relative, resolve, sep } from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { createDevJobs } from './dev-jobs';
 
 const readable = ['src', 'study', 'specs', 'scripts', 'STUDY_MERCH.md', 'README.md', 'package.json'];
 const textFile = /\.(ts|js|mjs|md|json|css|html|sh|txt)$/;
-const maxReadLines = 250;
+const maxReadLines = 400;
 const maxMatches = 40;
 
 export const devTools: Anthropic.Beta.BetaTool[] = [
   {
-    name: 'list_files',
-    description: 'Lists the files you can read: your code (src/), the research on giving you a personality (study/ and its index STUDY_MERCH.md), the specs (specs/), scripts/, README.md and package.json. Returns one path per line with its size.',
-    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+    name: 'glob',
+    description: 'Finds files by name pattern, like a shell glob with ** for any depth. Covers what you can read: your code (src/), the research on giving you a personality (study/ and its index STUDY_MERCH.md), the specs (specs/), scripts/, README.md and package.json. Returns one path per line with its line count.',
+    input_schema: {
+      type: 'object',
+      properties: { pattern: { type: 'string', description: 'Glob from the project root. Default: every file.' } },
+      additionalProperties: false,
+    },
   },
   {
-    name: 'search',
-    description: 'Searches those files for a regular expression, case-insensitive, like grep. Returns up to 40 matches as path:line: text. Search for code words in English (blink, mood, gaze) and research topics in the language they were written.',
+    name: 'grep',
+    description: 'Searches the contents of those files for a regular expression, case-insensitive. Returns matches as path:line: text, with the lines around each when context is given. Code is written in English; research is in the language it was written.',
     input_schema: {
       type: 'object',
       properties: {
         pattern: { type: 'string', description: 'Regular expression to look for.' },
-        path: { type: 'string', description: 'Optional file or folder to limit the search, such as src/renderer or study.' },
+        path: { type: 'string', description: 'Optional file or folder to search in.' },
+        glob: { type: 'string', description: 'Optional glob the file path must match.' },
+        context: { type: 'integer', description: 'Lines to show before and after each match, 0 to 10. Default 0.' },
+        files_only: { type: 'boolean', description: 'Return only the paths of the files that match, with their match counts.' },
       },
       required: ['pattern'],
       additionalProperties: false,
     },
   },
   {
-    name: 'read_file',
-    description: 'Reads up to 250 lines of one of those files, numbered. Use start_line to read further.',
+    name: 'read',
+    description: 'Reads one of those files, with numbered lines. Without offset and limit it returns the first 400 lines; use them to read a part or to go further.',
     input_schema: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'Path from the project root, such as src/renderer/being.ts.' },
-        start_line: { type: 'integer', description: 'First line to read, from 1. Default 1.' },
+        path: { type: 'string', description: 'Path from the project root.' },
+        offset: { type: 'integer', description: 'First line to read, from 1. Default 1.' },
+        limit: { type: 'integer', description: 'How many lines, up to 400.' },
       },
       required: ['path'],
       additionalProperties: false,
@@ -134,13 +142,15 @@ export function createDevTools(root: string, jobs: ReturnType<typeof createDevJo
     String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || fallback;
 
   const run: Record<string, (input: Record<string, unknown>, ownerWords: string) => Promise<string>> = {
-    async list_files() {
-      const files = await allFiles();
-      const sizes = await Promise.all(files.map(async file => `${shown(file)} (${Math.round((await stat(file)).size / 1024)} KB)`));
-      return sizes.join('\n');
+    async glob({ pattern }) {
+      const wanted = typeof pattern === 'string' && pattern.trim() ? pattern.trim().replace(/^\/+/, '') : '**';
+      const files = (await allFiles()).filter(file => matchesGlob(shown(file), wanted));
+      if (!files.length) return 'No files match.';
+      const lines = await Promise.all(files.map(async file => `${shown(file)} (${(await readFile(file, 'utf8')).split('\n').length} lines)`));
+      return lines.join('\n');
     },
 
-    async search({ pattern, path }) {
+    async grep({ pattern, path, glob, context, files_only }) {
       if (typeof pattern !== 'string' || !pattern) return 'Give a pattern.';
       let expression: RegExp;
       try {
@@ -150,25 +160,39 @@ export function createDevTools(root: string, jobs: ReturnType<typeof createDevJo
       }
       const scope = path === undefined ? undefined : await confine(path);
       if (path !== undefined && !scope) return `Cannot search ${String(path)}: outside the files you can read.`;
-      const files = scope ? await filesUnder(scope) : await allFiles();
-      const matches: string[] = [];
+      const around = Math.min(10, Math.max(0, Math.floor(Number(context) || 0)));
+      const files = (scope ? await filesUnder(scope) : await allFiles())
+        .filter(file => typeof glob !== 'string' || !glob || matchesGlob(shown(file), glob));
+      const out: string[] = [];
+      let matches = 0;
       for (const file of files) {
         const lines = (await readFile(file, 'utf8')).split('\n');
-        for (let i = 0; i < lines.length && matches.length < maxMatches; i++) {
-          if (expression.test(lines[i])) matches.push(`${shown(file)}:${i + 1}: ${lines[i].trim().slice(0, 200)}`);
+        const hits = lines.flatMap((line, i) => expression.test(line) ? [i] : []);
+        if (!hits.length) continue;
+        if (files_only) { out.push(`${shown(file)} (${hits.length})`); continue; }
+        // Lines around neighboring matches are shown once.
+        let last = -1;
+        for (const hit of hits) {
+          if (matches >= maxMatches) break;
+          matches++;
+          for (let i = Math.max(last + 1, hit - around); i <= Math.min(lines.length - 1, hit + around); i++) {
+            out.push(`${shown(file)}:${i + 1}${i === hit ? ':' : '-'} ${lines[i].trimEnd().slice(0, 200)}`);
+            last = i;
+          }
         }
-        if (matches.length >= maxMatches) break;
+        if (matches >= maxMatches) break;
       }
-      if (!matches.length) return 'No matches.';
-      return matches.join('\n') + (matches.length >= maxMatches ? '\n(more matches not shown: narrow the search)' : '');
+      if (!out.length) return 'No matches.';
+      return out.join('\n') + (matches >= maxMatches ? '\n(more matches not shown: narrow the search)' : '');
     },
 
-    async read_file({ path, start_line }) {
+    async read({ path, offset, limit }) {
       const file = await confine(path);
       if (!file || !textFile.test(file)) return `Cannot read ${String(path)}: not one of the files you can read.`;
       const lines = (await readFile(file, 'utf8')).split('\n');
-      const start = Math.max(1, Math.floor(Number(start_line) || 1));
-      const end = Math.min(lines.length, start + maxReadLines - 1);
+      const start = Math.max(1, Math.floor(Number(offset) || 1));
+      const count = Math.min(maxReadLines, Math.max(1, Math.floor(Number(limit) || maxReadLines)));
+      const end = Math.min(lines.length, start + count - 1);
       const body = lines.slice(start - 1, end).map((line, i) => `${start + i}\t${line}`).join('\n');
       return `${shown(file)}, lines ${start}-${end} of ${lines.length}\n${body}`;
     },

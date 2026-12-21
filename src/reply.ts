@@ -177,9 +177,48 @@ export interface Remembering {
   news(): string | undefined;
 }
 
-// A turn in dev mode may look things up a few times before answering; on the
-// last round the tools are switched off, so it answers with what it found.
+// A turn in dev mode may look things up a few times before answering.
 const maxToolRounds = 3;
+
+/**
+ * Dev mode's tool rounds, apart from the reply: returns the calls and their results as text.
+ * Stops when no tool is asked for, after a writing tool, or after maxToolRounds.
+ */
+async function lookUp(client: Anthropic, dev: DevMode, system: string, messages: Anthropic.Beta.BetaMessageParam[], ownerWords: string, signal: AbortSignal): Promise<string> {
+  const steps: Anthropic.Beta.BetaMessageParam[] = [];
+  const found: string[] = [];
+  // Reasoning from earlier replies is bound to their system prompt and tools, which differ here.
+  const past = messages.map((message): Anthropic.Beta.BetaMessageParam => message.role === 'assistant' && Array.isArray(message.content)
+    ? { role: 'assistant', content: message.content.filter(block => block.type !== 'thinking' && block.type !== 'redacted_thinking') }
+    : message);
+  for (let round = 0; round < maxToolRounds; round++) {
+    const account = meter.reserve('dev');
+    const response = await client.beta.messages.create({
+      model,
+      max_tokens: 4_000,
+      system: `${system}\n\nThis is the tool step of the turn; your reply comes in the next step, so write no reply here. Whenever the owner's words touch how you work, your code, the research or an idea about you, call the tools now: what you know without looking is not enough to answer, and the next step has no tools. Ask for every lookup you can foresee in this same step. Only when the words need nothing from the files, answer with the single word done.`,
+      messages: [...past, ...steps],
+      tools: devTools,
+      cache_control: { type: 'ephemeral' },
+      output_config: { effort: 'medium' },
+    }, { signal });
+    account(response.usage);
+    if (response.stop_reason !== 'tool_use') break;
+    const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+    let wrote = false;
+    for (const block of response.content) {
+      if (block.type !== 'tool_use') continue;
+      dev.onTool(block.name, block.input);
+      const result = await dev.runTool(block.name, block.input, ownerWords);
+      wrote ||= result.wrote;
+      results.push({ type: 'tool_result', tool_use_id: block.id, content: result.text, is_error: result.isError });
+      found.push(`[${block.name} ${JSON.stringify(block.input)}${result.isError ? ' failed' : ''}]\n${result.text}`);
+    }
+    steps.push({ role: 'assistant', content: response.content }, { role: 'user', content: results });
+    if (wrote) break;
+  }
+  return found.join('\n');
+}
 
 /**
  * A conversation. Normal mode has only web search, when a key is stored. Dev mode is another conversation, with
@@ -222,18 +261,24 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
           { type: 'text', text: context },
         ] : context,
       };
-      // This turn's exchanges: the owner's words, then any tool calls and their results.
+      // This turn's exchanges: the owner's words, then the reply.
       const exchange: Anthropic.Beta.BetaMessageParam[] = [turn];
-      // Once a writing tool was called (done or refused), the next round answers.
-      let wrote = false;
+      // Dev mode looks things up first, in calls of their own: tools do not fit beside
+      // the reply's grammar. What it found joins the owner's words as plain text.
+      if (dev) {
+        const found = await lookUp(client, dev, system, [...history, turn], transcript, signal);
+        const note = `${context}
+[this turn's tool calls and their results; the tools are closed now, so answer from this]
+${found || 'none'}`;
+        exchange[0] = { role: 'user', content: Array.isArray(turn.content) ? [turn.content[0], { type: 'text', text: note }] : note };
+      }
       // Web search, when a key is stored. Tools do not fit beside the reply's grammar,
       // so a small call decides, alongside the reply, whether the words need one.
       // Until it decides, nothing of the reply is said; when it asks for a search,
       // the reply is dropped unheard and asked again with the results.
       let searching = !dev && !photo && await webSearchKey() !== undefined
         ? searchFor(client, model, transcript, recent, signal) : undefined;
-      for (let round = 0; ; round++) {
-        const answerNow = round >= maxToolRounds || wrote;
+      for (;;) {
         const dropped = new AbortController();
         let open = !searching;
         const waiting: (() => void)[] = [];
@@ -252,7 +297,6 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
           max_tokens: dev ? 16_000 : 8_000,
           system,
           messages: [...history, ...exchange],
-          ...(dev ? { tools: devTools, ...(answerNow ? { tool_choice: { type: 'none' as const } } : {}) } : {}),
           // Request prefix caching. Actual reads and writes are counted from the response.
           cache_control: { type: 'ephemeral' },
           output_config: { effort: dev ? 'medium' : 'low', format: betaZodOutputFormat(replySchema) },
@@ -289,19 +333,6 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
 
         if (response.stop_reason === 'refusal') throw new Error('O Claude recusou responder.');
         exchange.push({ role: 'assistant', content: response.content });
-        if (dev && response.stop_reason === 'tool_use') {
-          const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
-          for (const block of response.content) {
-            if (block.type !== 'tool_use') continue;
-            dev.onTool(block.name, block.input);
-            const result = await dev.runTool(block.name, block.input, transcript);
-            const { text, isError } = result;
-            wrote ||= result.wrote;
-            results.push({ type: 'tool_result', tool_use_id: block.id, content: text, is_error: isError });
-          }
-          exchange.push({ role: 'user', content: results });
-          continue;
-        }
 
         const parsed = response.parsed_output;
         if (!parsed) throw new Error('Resposta do Claude fora do formato.');

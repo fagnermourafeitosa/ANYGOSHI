@@ -620,9 +620,9 @@ export function bindVoiceControl(display: Display): VoiceControl {
   window.anygoshi.onDevProgress((tool, detail) => {
     const file = detail.split('/').pop() ?? detail;
     const doing: Record<string, string> = {
-      list_files: 'olhando meus arquivos…',
-      search: `procurando “${detail}”…`,
-      read_file: `lendo ${file}…`,
+      glob: 'olhando meus arquivos…',
+      grep: `procurando “${detail}”…`,
+      read: `lendo ${file}…`,
       save_draft: 'guardando o rascunho…',
       implement_spec: 'mandando implementar…',
       propose_spec: 'escrevendo a proposta…',
