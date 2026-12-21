@@ -30,6 +30,7 @@ src/
   addons/            habilidades pedidas pelo dono, uma pasta cada
   tts.ts             voz local (Pocket TTS), com o say do macOS de reserva
   native-voice.ts    transcrição pelo helper Swift (native/voice.swift)
+  location.ts        onde ele está: pergunta à tela (tablet) e depois ao Mac (native/where.swift)
   segment-worker.ts  recorte de fotos com U²-Net, fora da thread principal
   image-fetch.ts     baixa imagens da internet com limites de segurança
   renderer/
@@ -65,6 +66,7 @@ Fora do git: `dist/`, `vendor/`, `node_modules/`, bancos e logs (veja `.gitignor
 | Um comando que não precisa entender linguagem | `hear()` do addon, com regex e `hasWord` de `src/addons/words.ts` |
 | Algo que só o Claude entende (datas, intenção) | um campo `reply` do addon, de texto simples, e `onReply` para agir |
 | Um canal entre main e renderer | `channels` e `AnygoshiBridge` em `src/ipc.ts`, `preload.ts`, e o handler em `main.ts`, validando cada argumento |
+| Um momento dito em palavras ("sexta às 10") | `src/addons/when.ts` |
 | Uma forma na tela | um método em `display.ts`; nada mais mexe no enxame direto |
 | Um reflexo ou estado do corpo | `being.ts` (posturas por estado em `activityShifts`) |
 | Algo que ele faz parado | `src/renderer/idle/actions/` |

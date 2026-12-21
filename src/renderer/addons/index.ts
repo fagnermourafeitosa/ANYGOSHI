@@ -5,11 +5,11 @@
 import type { AddonView } from '../../ipc';
 import type { Display } from '../display';
 import { pomodoroView } from './pomodoro-view';
-import { timerView } from './timer-view';
+import { remindersView } from './reminders-view';
 import type { AddonViewPart } from './view';
 
 /** Every addon view, top to bottom. */
-const views: readonly AddonViewPart[] = [pomodoroView, timerView];
+const views: readonly AddonViewPart[] = [pomodoroView, remindersView];
 
 /** Binds the views; returns the painter to call every frame, after the particles. */
 export function bindAddonViews(display: Display, strip: HTMLElement): (context: CanvasRenderingContext2D, size: number) => void {

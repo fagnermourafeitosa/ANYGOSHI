@@ -25,7 +25,7 @@ O que acontece entre uma fala e outra é parte da conversa. O Anygoshi guarda le
 
 Abra **⌘,** ou passe o mouse sobre o aparelho e clique em **•••**. Role o painel para ver todas as opções.
 
-- **Só recursos locais** mantém o corpo, relógio, timer, pomodoro e galeria. Usa Kokoro ou a voz do Mac e bloqueia novas chamadas ao Claude e buscas de imagem. Os modelos precisam estar instalados para uso sem rede.
+- **Só recursos locais** mantém o corpo, relógio, lembretes, pomodoro e galeria. Usa Kokoro ou a voz do Mac e bloqueia novas chamadas ao Claude, buscas de imagem e a previsão do tempo. Os modelos precisam estar instalados para uso sem rede.
 - **Câmera** fica ligada enquanto a janela do Anygoshi está ativa e visível; o botão do painel desliga. "Olha pra mim" ou "está me vendo?" faz ele conferir de novo quem está ali e cumprimentar. Trocar de aplicativo, ocultar ou minimizar a janela encerra a captura, inclusive durante uma foto. Ao voltar, ela religa. A saudação é local e dispensa foto. Só o pedido de foto envia uma imagem ao Claude. Para reconhecer você, um recorte do rosto é comparado no próprio Mac e descartado.
 - **Esquecer meu rosto** apaga o nome e a assinatura do rosto do dono. Ele pergunta de novo quem você é na próxima abertura. O nome que virou fato fica na lista de Memória, onde você também pode apagá-lo.
 - **Voz e transcrição** permitem escolher Alex, Dora ou Santa do Kokoro, Pocket TTS ou Luciana. Para transcrever, escolha Whisper local (o padrão) ou o Mac.
@@ -61,7 +61,7 @@ Para instalar as **vozes brasileiras do Kokoro**, use `brew install espeak-ng` e
 
 Para usar o **Whisper**, instale o CMake e rode `bash scripts/whisper.sh`. O script compila o whisper.cpp com a GPU (Metal) e baixa o modelo large-v3-turbo quantizado, de cerca de 550 MiB, que entende bem português e nomes técnicos. No M1 Pro, uma fala de 5 segundos leva cerca de 1,5 segundo. O Whisper é o padrão; sem ele, ou se falhar, o Mac transcreve.
 
-Para conferir a lógica local após o build, rode `node scripts/check-local.mjs`, `node scripts/check-addons.mjs` (comandos), `node scripts/check-wants.mjs` (vontades), `node scripts/check-camera.mjs` (câmera) e `node scripts/check-owner.mjs` (apresentação e reconhecimento do dono). Para comparar o reconhecimento das mesmas frases sintetizadas em português, use `node scripts/check-voice.mjs`. Ambos dispensam chave e usam dados de teste.
+Para conferir a lógica local após o build, rode `node scripts/check-local.mjs`, `node scripts/check-addons.mjs` (comandos), `node scripts/check-reminders.mjs` (lembretes, localização e clima), `node scripts/check-wants.mjs` (vontades), `node scripts/check-camera.mjs` (câmera) e `node scripts/check-owner.mjs` (apresentação e reconhecimento do dono). Para comparar o reconhecimento das mesmas frases sintetizadas em português, use `node scripts/check-voice.mjs`. Ambos dispensam chave e usam dados de teste.
 
 Variáveis de ambiente opcionais:
 
@@ -211,11 +211,30 @@ Não precisa decorar comandos. Pergunte "o que você pode fazer?", "como eu guar
 
 "Vira relógio" ou "mostra o relógio" deixam ele assim. Se vocês conversam, ele volta ao corpo para responder e depois vira relógio de novo. "Pode voltar" ou "tira o relógio" trazem o bichinho de volta. Com o microfone fechado pelo silêncio, toque no botão do microfone antes de pedir.
 
-### Timer
+### Lembretes
 
-<img src="docs/images/timer.png" width="240" alt="Timer: tempo restante e o recado embaixo do bichinho">
+<img src="docs/images/timer.png" width="240" alt="Lembrete próximo: tempo restante e o recado embaixo do bichinho">
 
-"Me avisa em 10 minutos para tirar o bolo": um timer por vez, com o recado que vier antes ou depois do tempo. Embaixo do corpo aparecem o tempo que falta e o recado. "Para o timer", "cancela o lembrete", "esquece o aviso" cancelam; "reinicia o timer" recomeça. Também vale "alarme", "temporizador", "cronômetro", "lembrete" e "aviso". Tudo local, sem o Claude.
+| Diga | O que acontece |
+| --- | --- |
+| "me avisa em 15 minutos para tirar o bolo" | fala quando o tempo passar |
+| "me lembra sexta às 10 de ligar para o banco" | fala no dia e na hora |
+| "me lembra de comprar pão" | pergunta "Quando?" e espera a resposta |
+| "quais são os lembretes?" | lista o que está marcado |
+| "cancela o lembrete do banco", "cancela todos os lembretes" | cancela; se houver dúvida, pergunta qual |
+| "reinicia o timer" | recomeça a última contagem |
+
+Cabem vários ao mesmo tempo. Eles ficam no banco e sobrevivem ao fechar o app. Se a hora passou com o app ou a tela do tablet fechados, ele avisa quando a tela voltar: "Era para eu te lembrar às 10 da manhã: ligar para o banco". Ele sempre repete o dia e a hora que entendeu. Sem dizer manhã ou tarde, "às 8" é o próximo 8 que vem, e "amanhã às 3" é 3 da tarde. O que falta e o recado aparecem embaixo do corpo nas contagens e na última hora antes dos outros.
+
+Ele ainda não repete lembretes ("todo dia às 8"). Tudo local, sem o Claude. Compromissos continuam na [Agenda](#agenda).
+
+### Clima
+
+<img src="docs/images/weather.png" width="240" alt="Nuvem com chuva em partículas">
+
+"Vai chover?", "como está o clima?", "vai chover sábado à tarde?": ele diz a previsão de onde vocês estão e vira o céu dela (sol, lua, nuvem, chuva, tempestade, neve ou neblina). Vale para agora e para os próximos 7 dias, e para outra cidade se você disser o nome: "vai chover em Curitiba amanhã?".
+
+**Localização.** Ele pergunta ao aparelho onde está. No tablet, o Chrome pede permissão na primeira vez. Se o tablet não souber ou negar, ou se a tela for a do Mac, quem responde é o Mac, que pede permissão em nome de "Anygoshi" (Ajustes › Privacidade e Segurança › Serviços de Localização). A posição é arredondada para cerca de 1 km, fica só na memória por 30 minutos e vai apenas para o [Open-Meteo](https://open-meteo.com), que é gratuito e não pede chave. O pedido direto não usa o Claude. "Só recursos locais" desliga a previsão.
 
 ### Pomodoro
 
@@ -347,7 +366,8 @@ main (src/main.ts)
  ├─ reply.ts               conversa com o Claude
  ├─ memory/                memória longa (SQLite)
  ├─ company/               saudade, reencontro e vontades
- ├─ addons/                timer, pomodoro, galeria, agenda, foto
+ ├─ addons/                lembretes, clima, relógio, pomodoro, galeria, agenda, foto
+ ├─ location.ts            onde ele está: o tablet ou, na falta dele, o Mac
  ├─ tts.ts                 Pocket TTS local
  ├─ segment-worker.ts      U²-Net via onnxruntime-node, fora da thread principal
  ├─ native-voice.ts        chama dist/anygoshi-voice e /usr/bin/say

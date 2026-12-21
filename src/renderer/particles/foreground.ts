@@ -43,7 +43,7 @@ export function emojiForeground(emoji: string): Foreground | undefined {
 }
 
 /** Finds the opaque area of a square mask drawn from an image of the given aspect. */
-function bounded(canvas: HTMLCanvasElement, imageAspect: number): Foreground | undefined {
+export function bounded(canvas: HTMLCanvasElement, imageAspect: number): Foreground | undefined {
   const { data } = canvas.getContext('2d')!.getImageData(0, 0, inputSize, inputSize);
   let left = inputSize;
   let top = inputSize;

@@ -10,7 +10,8 @@ export interface AddonView {
   holding: boolean;
   addons: Record<string, unknown>;
 }
-import type { EarlyReply, KnownAnimation, VoiceTurn } from './voice';
+import type { EarlyReply, KnownAnimation, Sky, VoiceTurn } from './voice';
+import type { PlaceAnswer } from './location';
 
 import type { Settings, createMeter } from './usage';
 import type { Fact } from './memory/store';
@@ -50,6 +51,8 @@ export const channels = {
   longing: 'company:longing',
   wantsNow: 'company:wants-now',
   pursue: 'company:pursue',
+  locate: 'place:locate',
+  located: 'place:located',
   addonSay: 'addons:say',
   addonView: 'addons:view',
   addonInput: 'addons:input',
@@ -118,7 +121,11 @@ export interface AnygoshiBridge {
   /** How much it misses the owner, 0 to 1, sent now and then. */
   onLonging(listener: (level: number) => void): void;
   /** A line an addon says on its own (a timer rang), to speak when the moment is free. */
-  onAddonSay(listener: (text: string) => void): void;
+  onAddonSay(listener: (text: string, sky?: Sky) => void): void;
+  /** Called when Anygoshi needs to know where this device is. */
+  onLocate(listener: () => void): void;
+  /** Where this device is, that the owner is being asked, or that it cannot tell. */
+  located(answer: PlaceAnswer): Promise<void>;
   /** What the addons show, now and whenever it changes. */
   addonView(): Promise<AddonView>;
   onAddonView(listener: (view: AddonView) => void): void;

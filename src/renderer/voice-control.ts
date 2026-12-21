@@ -8,7 +8,8 @@
 // its own code and research and proposes specs. New conversation: Claude
 // forgets everything, in both modes. Text goes to the drawer that slides
 // out under the device.
-import { type ClockChange, type EarlyReply, type Moment, parseColor, type SavedForm, sentences, type VoiceReply, type VoiceTurn } from '../voice';
+import { skyForeground } from './sky';
+import { type ClockChange, type EarlyReply, type Sky, type Moment, parseColor, type SavedForm, sentences, type VoiceReply, type VoiceTurn } from '../voice';
 import type { Display } from './display';
 import { emojiForeground, Foreground, prepareForeground } from './particles/foreground';
 import { debugTurn } from './debug';
@@ -167,7 +168,7 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
   function notify(message: string): void {
     text.say(message);
     text.close(4);
-    lines.push(message);
+    lines.push({ said: message });
     sayNext();
   }
 
@@ -500,7 +501,8 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
             // Answered locally by an addon: maybe a kept picture to become, a short line, or silence.
             if (done.result.form) await showSaved(done.result.form);
             if (done.result.glimpse) await glimpse(done.result.glimpse);
-            const { clock } = done.result;
+            const { clock, sky } = done.result;
+            if (sky) showSky(sky);
             // Before the line, so the time is on screen while it is said.
             if (clock === 'glance') display.showClock();
             else if (clock) applyClock(clock);
@@ -512,6 +514,7 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
               if (done.result.unheard && !wake) display.react('unheard');
               text.close();
             }
+            if (sky) await endSky(shownAt);
             if (clock === 'glance' && !display.clockKept) await endGlance(shownAt);
           } else if (reply) {
             await speak(reply, Promise.resolve(reply), photoShown);
@@ -578,6 +581,20 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
     else display.releaseClock();
   }
 
+  function showSky(sky: Sky): void {
+    const form = skyForeground(sky);
+    if (!form) return;
+    held = undefined;
+    display.transformInto(form.form, form.label);
+  }
+
+  /** The sky seen long enough, the body comes back; a kept clock returns from there. */
+  async function endSky(shownAt: number): Promise<void> {
+    const left = minFormMs - (performance.now() - shownAt);
+    if (left > 0) await new Promise(resolve => setTimeout(resolve, left));
+    display.showBeing();
+  }
+
   /** The clock seen long enough to read, the body comes back. */
   async function endGlance(shownAt: number): Promise<void> {
     const left = minFormMs - (performance.now() - shownAt);
@@ -598,15 +615,15 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
     .then(form => { display.transformInto(form, saved.label); }, error => console.warn('Falha ao mostrar a foto.', error));
 
   // Lines the addons say on their own (a timer rang) wait for a free moment.
-  const lines: string[] = [];
+  const lines: { said: string; sky?: Sky }[] = [];
   const localLine = (speech: string): EarlyReply => ({ speech, emoji: '', image_url: '', image_search: '', color: '' });
   function sayNext(): void {
     if (turnRunning || hearing || !lines.length) return;
     const line = lines.shift()!;
-    void runTurn(async () => ({ transcript: '', said: line }));
+    void runTurn(async () => ({ transcript: '', ...line }));
   }
-  window.anygoshi.onAddonSay(line => {
-    lines.push(line);
+  window.anygoshi.onAddonSay((said, sky) => {
+    lines.push({ said, sky });
     sayNext();
   });
 

@@ -1,3 +1,4 @@
+import type { PlaceAnswer } from '../location';
 import './style.css';
 import { bindPreferences } from './preferences';
 import { CameraDenied, bindCamera } from './camera';
@@ -17,6 +18,23 @@ const display = new Display(label => canvas.setAttribute('aria-label', label));
 // The corner signal: a dot while listening, "IA" while Claude answers.
 const signal = document.querySelector<HTMLElement>('.signal')!;
 display.onActivity = activity => { signal.dataset.state = activity; };
+
+/** Tells where this device is when Anygoshi needs it; the first time, the browser asks the owner. */
+function answerPlace(): void {
+  const answer = (value: PlaceAnswer) => void window.anygoshi.located(value).catch(() => console.warn('Localização não entregue.'));
+  window.anygoshi.onLocate(() => {
+    if (!navigator.geolocation) return answer('unavailable');
+    void navigator.permissions?.query({ name: 'geolocation' }).then(({ state }) => { if (state === 'prompt') answer('asking'); }, () => undefined);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => answer({ latitude: Math.round(coords.latitude * 100) / 100, longitude: Math.round(coords.longitude * 100) / 100 }),
+      error => {
+        console.warn('Localização indisponível.', error.message);
+        answer('unavailable');
+      },
+      { maximumAge: 30 * 60_000, timeout: 10_000 },
+    );
+  });
+}
 
 function resize(): void {
   canvas.width = Math.round(canvas.clientWidth * devicePixelRatio);
@@ -51,6 +69,7 @@ async function start(): Promise<void> {
     // In debug, the display's methods can be called from the console or a test, as any adapter would.
     Object.assign(window, { anygoshiDisplay: display });
   }
+  answerPlace();
   display.showBeing();
   void display.bindHabits().catch(() => console.warn('Hábitos indisponíveis.'));
   await bindPreferences(settings => {

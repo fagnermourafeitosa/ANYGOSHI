@@ -2,6 +2,7 @@
 // once, with no call to Claude, which stumbles when it says the time. The body
 // becomes the clock while it says the time, or stays as one when asked to.
 import type { AddonModule } from '../addon';
+import { sayHour } from '../when';
 import { distance } from '../words';
 
 const time = /(?:\bque horas? (?:sao|e|eh|tem)|\bas horas)(?: agora| ai| por favor)*$/;
@@ -16,12 +17,7 @@ const today = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric'
 
 /** The time as a person says it: "São 6 e 56 da noite". */
 export function sayTime(now: Date): string {
-  const hour = now.getHours();
-  const minutes = now.getMinutes() ? ` e ${now.getMinutes()}` : '';
-  if (hour === 0) return `É meia-noite${minutes}.`;
-  if (hour === 12) return `É meio-dia${minutes}.`;
-  const part = hour < 6 ? 'da madrugada' : hour < 12 ? 'da manhã' : hour < 18 ? 'da tarde' : 'da noite';
-  return hour % 12 === 1 ? `É uma${minutes} ${part}.` : `São ${hour % 12 === 2 ? 'duas' : hour % 12}${minutes} ${part}.`;
+  return `${[0, 1, 12, 13].includes(now.getHours()) ? 'É' : 'São'} ${sayHour(now)}.`;
 }
 
 export const clock: AddonModule = {

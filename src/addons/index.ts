@@ -8,11 +8,14 @@ import { clock } from './clock';
 import { gallery } from './gallery';
 import { photo } from './photo';
 import { pomodoro } from './pomodoro';
-import { timer } from './timer';
+import { reminders } from './reminders';
+import { weatherAddon } from './weather';
 import { words } from './words';
+import type { Place } from '../location';
+import type { Sky } from '../voice';
 
 /** Every addon, in the order they hear the owner. */
-export const addonModules: readonly AddonModule[] = [pomodoro, clock, gallery, timer, agenda, photo];
+export const addonModules: readonly AddonModule[] = [pomodoro, clock, weatherAddon, reminders, gallery, agenda, photo];
 
 /** The addons' fields of Claude's reply, as one object. */
 export const addonReplyField = z.object(Object.fromEntries(
@@ -32,7 +35,10 @@ export const addonAbilities = addonModules
   .join('\n');
 
 export interface AddonIO {
-  say(text: string): void;
+  say(text: string, sky?: Sky): void;
+  present(): boolean;
+  locate(): Promise<Place | undefined>;
+  online(): boolean;
   /** Everything to show changed: `holding` and each addon's state by name. */
   show(view: { holding: boolean; addons: Record<string, unknown> }): void;
   load(key: string): unknown;
@@ -50,7 +56,10 @@ export function createAddons(io: AddonIO) {
   });
   for (const module of addonModules) {
     const host: AddonHost = {
-      say: io.say,
+      say: text => io.say(text),
+      present: io.present,
+      locate: io.locate,
+      online: io.online,
       changed: () => io.show(view()),
       load: <T>(key: string) => io.load(`addon:${module.name}:${key}`) as T | undefined,
       save: (key, value) => io.save(`addon:${module.name}:${key}`, value),
@@ -80,7 +89,8 @@ export function createAddons(io: AddonIO) {
      */
     run(command: string): Pick<Heard, 'form' | 'clock'> {
       const answer = this.hear(command, true);
-      if (!answer || answer.look) io.say('Não consegui fazer isso.');
+      if (answer?.later) void answer.later.then(found => io.say(found.say, found.sky));
+      else if (!answer || answer.look) io.say('Não consegui fazer isso.');
       else if (answer.missed || answer.tells) io.say(answer.say);
       return { form: answer?.form, clock: answer?.clock };
     },

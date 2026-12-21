@@ -20,6 +20,7 @@ import type { VoiceTurn } from './voice';
 import { describeMood, type MoodChange, moodNames } from './mood';
 import { createLife, type Life } from './memory/life';
 import { createAddons } from './addons';
+import { createLocator, macPlace } from './location';
 import { serveRemote } from './remote';
 import { createFaceReader } from './face';
 import { createFaceFinder } from './face-finder';
@@ -143,9 +144,26 @@ function openDisplay(life: Life): void {
     },
   });
 
+  // Where it is: the tablet knows when it is the body; else, or failing that, the Mac.
+  const locator = createLocator({
+    askScreen: remote && (() => {
+      if (!remote.visible()) return false;
+      send(channels.locate);
+      return true;
+    }),
+    mac: () => macPlace(join(__dirname, 'anygoshi-where.app')),
+  });
+  // A line said with no screen to say it is lost.
+  let screenReady = false;
   // The addons the owner asked for (src/addons/): some words are answered locally.
   const addons = createAddons({
-    say: text => { send(channels.addonSay, text); },
+    say: (text, sky) => {
+      if (debug) console.log(`[addon] diz: ${text}`);
+      send(channels.addonSay, text, sky);
+    },
+    present: () => remote ? remote.visible() : screenReady && !window.isDestroyed(),
+    locate: () => locator.locate(),
+    online: () => !meter.settings().offline,
     show: view => { send(channels.addonView, view); },
     load: key => life.value(key),
     save: (key, value) => life.setValue(key, value),
@@ -198,6 +216,7 @@ function openDisplay(life: Life): void {
       return { transcript, said: owner.greeting('introduce'), timing: { hearMs, thinkMs: 0 } };
     }
     local ??= addons.hear(transcript);
+    if (local?.later) local = await local.later;
     if (local) {
       if (debug) console.log(`[addon] ouvi "${transcript}" → ${local.look ? '(foto)' : local.say || '(silêncio)'}`);
       if (local.look) {
@@ -207,9 +226,9 @@ function openDisplay(life: Life): void {
         return { transcript, look: true, timing: { hearMs, thinkMs: 0 } };
       }
 
-      return { transcript, said: local.say, form: local.form, clock: local.clock, timing: { hearMs, thinkMs: 0 } };
+      return { transcript, said: local.say, form: local.form, clock: local.clock, sky: local.sky, timing: { hearMs, thinkMs: 0 } };
     }
-    if (meter.settings().offline) return { transcript, said: 'Estou no modo local. Posso ajudar com o timer, o pomodoro e a galeria.' };
+    if (meter.settings().offline) return { transcript, said: 'Estou no modo local. Posso ajudar com os lembretes, o pomodoro e a galeria.' };
     return answer(transcript, dev === true, doing, hearMs);
   }
 
@@ -411,7 +430,11 @@ function openDisplay(life: Life): void {
     self.mood.reset();
     return self.mood.baseline;
   });
-  handle(channels.addonView, () => addons.view());
+  handle(channels.addonView, () => {
+    screenReady = true;
+    return addons.view();
+  });
+  handle(channels.located, answer => locator.answer(answer));
   handle(channels.remembered, () => ({ baseline: self.mood.baseline, animations: life.repertoire() }));
   // Closing the window ends the conversation.
   window.on('closed', () => life.close());

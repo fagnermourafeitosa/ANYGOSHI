@@ -161,6 +161,9 @@ export interface SavedForm {
   aspectRatio: number;
 }
 
+/** What the sky looks like, for the body to become. */
+export type Sky = 'sun' | 'moon' | 'cloud' | 'rain' | 'storm' | 'snow' | 'fog';
+
 /** The clock on screen: shown for a moment, kept until asked to leave, or gone. */
 export type ClockChange = 'glance' | 'keep' | 'leave';
 
@@ -185,6 +188,8 @@ export interface VoiceTurn {
   form?: SavedForm;
   /** The body turns into the clock, or back. */
   clock?: ClockChange;
+  /** The sky to become while the weather is told. */
+  sky?: Sky;
   /** Search words for a picture to become for a moment, looking at the owner, without a word. */
   glimpse?: string;
   /** How long transcribing and replying took, in milliseconds. */

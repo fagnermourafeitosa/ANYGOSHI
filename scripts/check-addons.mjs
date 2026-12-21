@@ -13,7 +13,7 @@ try {
   writeFileSync(join(dir, 'gallery/1.png'), 'x');
   const items = [{ name: 'Marta', plain: 'marta', file: '1.png', bounds: { x: 0, y: 0, width: 1, height: 1 }, aspectRatio: 1, at: 1 }];
   const said = [];
-  const addons = createAddons({ say: text => said.push(text), show() {}, load: key => key === 'addon:gallery:items' ? items : undefined, save() {}, folder: name => join(dir, name) });
+  const addons = createAddons({ say: text => said.push(text), show() {}, load: key => key === 'addon:gallery:items' ? items : undefined, save() {}, present: () => true, locate: async () => undefined, online: () => true, folder: name => join(dir, name) });
 
   // Only asking for a photo takes one.
   for (const text of ['Tira uma foto minha', 'Faz uma selfie', 'Bate um retrato meu', 'Me fotografa']) assert.ok(addons.hear(text)?.look, text);
@@ -22,7 +22,7 @@ try {
   // What the timer is for is not stopping it.
   assert.match(addons.hear('Timer de cinco minutos para tirar o pão').say, /5 minutos/);
   assert.match(addons.notes(), /tirar o pão/);
-  assert.equal(addons.hear('Para o timer').say, 'Cancelado.');
+  assert.equal(addons.hear('Para o timer').say, 'Cancelado: tirar o pão.');
   assert.equal(addons.hear('Para o timer').missed, true);
 
   // A name close to a kept one is that one misheard, a word goes to Claude, and another name is answered here.

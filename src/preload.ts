@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { AnygoshiBridge, channels } from './ipc';
-import type { EarlyReply } from './voice';
+import type { EarlyReply, Sky } from './voice';
 
 const bridge: AnygoshiBridge = {
   habits: () => ipcRenderer.invoke(channels.habits),
@@ -24,7 +24,9 @@ const bridge: AnygoshiBridge = {
   fetchImage: (url, search) => ipcRenderer.invoke(channels.image, url, search),
   resetConversation: () => ipcRenderer.invoke(channels.reset),
   remembered: () => ipcRenderer.invoke(channels.remembered),
-  onAddonSay: listener => { ipcRenderer.on(channels.addonSay, (_, text: string) => listener(text)); },
+  onAddonSay: listener => { ipcRenderer.on(channels.addonSay, (_, text: string, sky?: Sky) => listener(text, sky)); },
+  onLocate: listener => { ipcRenderer.on(channels.locate, () => listener()); },
+  located: answer => ipcRenderer.invoke(channels.located, answer),
   addonView: () => ipcRenderer.invoke(channels.addonView),
   addonInput: (name, input) => ipcRenderer.invoke(channels.addonInput, name, input),
   onAddonView: listener => { ipcRenderer.on(channels.addonView, (_, view) => listener(view)); },

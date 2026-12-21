@@ -9,7 +9,8 @@
 // - show its state on screen (see renderer/addons/).
 // To add one, write a folder here and list it in index.ts; nothing else changes.
 import type { z } from 'zod';
-import type { ClockChange, SavedForm } from '../voice';
+import type { Place } from '../location';
+import type { ClockChange, SavedForm, Sky } from '../voice';
 
 /** What an addon answers to words it understood. */
 export interface Heard {
@@ -21,6 +22,10 @@ export interface Heard {
   form?: SavedForm;
   /** The body turns into the clock, or back. */
   clock?: ClockChange;
+  /** The sky to become while `say` is said. */
+  sky?: Sky;
+  /** The answer takes a moment to find: this is it, in place of the rest. */
+  later?: Promise<Heard>;
   /** `say` is the answer itself, so it is said even when Claude passed the request on. */
   tells?: true;
   /** Understood, but it could not be done; `say` tells why. */
@@ -31,6 +36,12 @@ export interface Heard {
 export interface AddonHost {
   /** Says a line out loud, locally, as soon as the moment is free. */
   say(text: string): void;
+  /** Whether a screen is there to say it now; without one a line is lost. */
+  present(): boolean;
+  /** Where Anygoshi is, or undefined when it may not know. */
+  locate(): Promise<Place | undefined>;
+  /** False when the owner wants nothing to leave the Mac. */
+  online(): boolean;
   /** The addon's state changed: the screen is redrawn. */
   changed(): void;
   /** A small value kept across runs, in the long memory. */

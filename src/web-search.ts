@@ -57,6 +57,9 @@ export async function webSearch(query: string, signal: AbortSignal): Promise<str
   }
 }
 
+/** The weather addon has the forecast; the web only has old or distant ones. */
+const weatherQuery = /\b(?:clima|weather|forecast|previs(?:ão|ao|ões|oes) do tempo|chuva|chover|temperatura|temperature)\b/i;
+
 const decide = 'You decide whether answering the owner needs a web search. It does when the answer depends on something you cannot know for sure: what is happening now, what changes over time, or what happened after your training. It does not for conversation, feelings, requests to the companion, or what you already know well. Never answer the question yourself. Reply with only a short search query of a few words, in the language most likely to find the answer, or with NONE.';
 
 /**
@@ -71,7 +74,7 @@ export async function searchFor(client: Anthropic, model: string, words: string,
       max_tokens: 60,
       thinking: { type: 'disabled' },
       output_config: { effort: 'low' },
-      system: `${decide}\n\nThe companion does these itself:\n${abilities}\nThe owner's words come from a transcriber that mishears. When, read aloud in Portuguese, they sound like a request for one of these or like a name listed here, that is what was said: NONE.`,
+      system: `${decide}\n\nThe companion does these itself:\n${abilities}\nThe owner's words come from a transcriber that mishears. When, read aloud in Portuguese, they sound like a request for one of these or like a name listed here, that is what was said: NONE. NONE too when the answer depends on what one of these tells, however the question is put.`,
       messages: [{ role: 'user', content: `[today: ${new Date().toLocaleDateString('pt-BR')}]\n${recent.map(line => `${line}\n`).join('')}Owner now: ${words}` }],
     }, { signal });
     meter.spend(response.usage);
@@ -80,7 +83,7 @@ export async function searchFor(client: Anthropic, model: string, words: string,
     const line = text.split('\n').map(part => part.trim()).filter(Boolean).at(-1) ?? '';
     const query = line.replace(/^(?:query|search|busca|pesquisa)\s*:\s*/i, '').replace(/^["']|["']$/g, '').trim();
     // A long line is an answer written instead of a query: no search.
-    return !query || /^none\b/i.test(query) || query.split(/\s+/).length > 12 ? undefined : query;
+    return !query || weatherQuery.test(query) || /^none\b/i.test(query) || query.split(/\s+/).length > 12 ? undefined : query;
   } catch (error) {
     if (signal.aborted) throw error;
     console.warn('Falha ao decidir a busca.', error);

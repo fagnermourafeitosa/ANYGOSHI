@@ -66,7 +66,7 @@ export const agenda: AddonModule = {
   name: 'agenda',
   reply: {
     field: z.array(event),
-    instructions: 'Changes the owner asks for in their calendar: add a new event, change the time of one already there (one entry, never a new event plus the old one), or remove one. Only when they ask for it in this turn. Work the dates out from the clock line of the turn and from what was said before. Empty in every other case. Say in your speech what you did.',
+    instructions: 'Changes the owner asks for in their calendar: add a new event, change the time of one already there (one entry, never a new event plus the old one), or remove one. Only when they ask for it in this turn. Being reminded or told at some time is the reminders ability, not an event. Work the dates out from the clock line of the turn and from what was said before. Empty in every other case. Say in your speech what you did.',
   },
   create(): Addon {
     return {

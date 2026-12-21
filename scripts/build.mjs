@@ -2,6 +2,7 @@
 //   main.js, preload.js, segment-worker.js   main process (Node, CommonJS)
 //   renderer/                                 page, bundle, animation worker, styles, font, audio worklet
 //   anygoshi-voice                            native speech helper (macOS only)
+//   anygoshi-where.app                        native location helper (macOS only)
 // and downloads the Pocket TTS voice binary into vendor/pocket-tts/ when missing.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -104,4 +105,16 @@ if (process.platform === 'darwin') {
   ], { stdio: 'inherit' });
   if (swift.error) throw swift.error;
   if (swift.status !== 0) process.exit(swift.status ?? 1);
+
+  // The location helper is a small app: macOS asks the owner in its name.
+  const where = 'dist/anygoshi-where.app/Contents';
+  await mkdir(`${where}/MacOS`, { recursive: true });
+  await copyFile('src/native/where.plist', `${where}/Info.plist`);
+  const built = spawnSync('swiftc', [
+    '-target', `${architecture}-apple-macosx14.0`,
+    '-O', 'src/native/where.swift', '-o', `${where}/MacOS/anygoshi-where`,
+  ], { stdio: 'inherit' });
+  if (built.status !== 0) process.exit(built.status ?? 1);
+  const signed = spawnSync('codesign', ['--force', '--sign', '-', 'dist/anygoshi-where.app'], { stdio: 'inherit' });
+  if (signed.status !== 0) process.exit(signed.status ?? 1);
 }
