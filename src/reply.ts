@@ -17,7 +17,7 @@ import { z } from 'zod';
 // runs when Claude calls one by name (see animations.ts).
 import { meter } from './usage';
 import basePrompt from './prompt.md';
-import { addonInstructions, addonReplyField } from './addons';
+import { addonAbilities, addonInstructions, addonReplyField } from './addons';
 import { factKinds } from './memory/store';
 // Dev mode only: what it can do there. Never part of the normal conversation.
 import devInstructions from './dev-prompt.md';
@@ -90,8 +90,21 @@ const replySchema = z.object({
   keep_form: z.boolean().describe('True when the owner asked you to become the image and stay that way: you end the reply as it and stay until they ask to go back. False otherwise.'),
   // Plain strings, not objects: the reply's grammar has a size limit.
   remember: z.array(z.string()).describe(`What the owner asked you, in this turn, to remember or keep: kept now, at once. Each one "kind: one short sentence in English", kind one of ${factKinds.join(', ')} (owner: about them; bond: about the two of you; self: about you). Empty otherwise.`),
+  command: z.string().describe('A request for one of your abilities that the app missed, reworded; see the abilities section. Usually empty.'),
   addons: addonReplyField,
 });
+
+// What it can do, so it can tell the owner and mend what the transcriber misheard.
+const abilities = `# Abilities
+What you can do for the owner, and the wording the app understands:
+${addonAbilities}
+- agenda: adds, moves and removes events in their calendar, asked in any words.
+- pictures: you become a picture of anything that can be shown, and change color.
+- memory: you remember what they ask you to, and forget it when asked.
+- looking: you see whether they are there; "olha pra mim" makes you look again.
+
+The app does by itself the requests it understands, and those never reach you. The transcription often gets words wrong, so a request that reaches you may be one it missed. Sound the words out in Portuguese: when what they most likely said is one of the wordings above, put it in \`command\` in that exact wording and nothing before it, with the owner's own names, durations and message, and say in your speech, briefly, that you are doing it. Never say you are doing one of these without the command. When two readings are likely, ask which one and leave it empty. When they only ask about an ability, or talk about it, leave it empty.
+When they ask what you can do, how to ask for something, or whether you can do a thing, answer from this list only, and give the words to say. Pick two or three that suit the moment and offer to tell more, never the whole list. When it is not here, say plainly that you cannot do it yet.`;
 
 // The prompt, with what Claude must know about the addons.
 // The renderer keeps the implementation. Send the motion catalog, not the
@@ -100,7 +113,7 @@ export const compactPrompt = basePrompt.split('<examples>')[0].replace(
   /<animation name="([a-z_]+)">\n([\s\S]*?)<\/animation>/g,
   (_, name: string, body: string) => name + ': ' + (body.match(/^Looks like: (.+)$/m)?.[1] ?? name),
 );
-const instructions = `${compactPrompt}\n\n# Addons\nSmall skills the owner added. Fill their fields of the reply only as described:\n${addonInstructions}`;
+const instructions = `${compactPrompt}\n\n# Addons\nSmall skills the owner added. Fill their fields of the reply only as described:\n${addonInstructions}\n\n${abilities}`;
 
 const clock = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeStyle: 'short' });
 
@@ -173,6 +186,8 @@ export interface Remembering {
   opening(): string;
   /** Older conversations the owner's words bring back, once each, or undefined. */
   remind(words: string): string | undefined;
+  /** What it wants from the owner, when their words answer it or come near, or undefined. */
+  wanting(words: string): string | undefined;
   /** Something that just happened between them (a reunion), once, or undefined. */
   news(): string | undefined;
 }
@@ -247,10 +262,13 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
       client ??= new Anthropic({ maxRetries: 0, apiKey: await apiKey() });
       const { mood, color } = self;
       // The long memory: all of it when a conversation starts, then what the words bring back.
+      const news = remembering?.news();
+      const wanting = remembering?.wanting(transcript);
       const remembered = remembering ? [
         ...(history.length ? [] : [remembering.opening()]),
-        remembering.news(),
+        news,
         remembering.remind(transcript),
+        wanting,
       ].filter(Boolean).map(note => `${note}\n`).join('') : '';
       const words = `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ', your original gold' : ''}]\n${remembered}${before ? `[before the owner spoke: ${before}]\n` : ''}${transcript}`;
       const context = continuity ? '[recent dialogue for context]\n' + continuity + '\n[current turn]\n' + words : words;
@@ -277,7 +295,7 @@ ${found || 'none'}`;
       // Until it decides, nothing of the reply is said; when it asks for a search,
       // the reply is dropped unheard and asked again with the results.
       let searching = !dev && !photo && await webSearchKey() !== undefined
-        ? searchFor(client, model, transcript, recent, signal) : undefined;
+        ? searchFor(client, model, transcript, recent, signal, `${addonAbilities}\n${news ?? ''}\n${wanting ?? ''}`) : undefined;
       for (;;) {
         const dropped = new AbortController();
         let open = !searching;

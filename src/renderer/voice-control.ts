@@ -8,7 +8,7 @@
 // its own code and research and proposes specs. New conversation: Claude
 // forgets everything, in both modes. Text goes to the drawer that slides
 // out under the device.
-import { type EarlyReply, type Moment, parseColor, sentences, type VoiceReply, type VoiceTurn } from '../voice';
+import { type EarlyReply, type Moment, parseColor, type SavedForm, sentences, type VoiceReply, type VoiceTurn } from '../voice';
 import type { Display } from './display';
 import { emojiForeground, Foreground, prepareForeground } from './particles/foreground';
 import { debugTurn } from './debug';
@@ -36,6 +36,8 @@ type Form = { form: Foreground; label: string };
 // How long an emoji or picture stays before the body comes back: about 1.7 s for
 // the particles to gather, and time to recognize it.
 const minFormMs = 4_000;
+// How long a picture shown in silence stays.
+const glimpseMs = 7_000;
 
 /** The reply's picture, cut out of its background, or undefined when it fails. */
 async function preparePicture(url: string, search: string): Promise<Form | undefined> {
@@ -145,6 +147,8 @@ export interface VoiceControl {
    */
   configure(settings: import('../usage').Settings): void;
   speakFirst(arrival: Arrival): boolean;
+  /** Goes after something it wants from the owner, unless the moment is not free. */
+  pursue(): void;
 }
 
 /** `onOwner`: the owner was just met, with what is now known of them. */
@@ -475,11 +479,13 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
       // Attach an error handler before waiting for the rest of a long answer.
       speaking?.catch(() => undefined);
       const done = await outcome;
+      let kept: SavedForm | undefined;
       if ('error' in done) {
         if (!speaking) throw done.error;
         console.warn('A resposta falhou depois de começar a falar.', done.error);
       } else {
         const { transcript, reply, mood, notice } = done.result;
+        if (reply) kept = done.result.form;
         waiting = done.result.waiting === true;
         if (done.result.baseline) display.setBaseline(done.result.baseline);
         if (mood) display.setMood(mood);
@@ -488,10 +494,8 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
         if (!speaking) {
           if (done.result.said !== undefined) {
             // Answered locally by an addon: maybe a kept picture to become, a short line, or silence.
-            if (done.result.form) {
-              const saved = done.result.form;
-              await savedForeground(saved).then(form => display.transformInto(form, saved.label), error => console.warn('Falha ao mostrar a foto.', error));
-            }
+            if (done.result.form) await showSaved(done.result.form);
+            if (done.result.glimpse) await glimpse(done.result.glimpse);
             if (done.result.said) await speak(localLine(done.result.said), Promise.resolve(undefined), true);
             else {
               display.setActivity('idle');
@@ -512,6 +516,8 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
         }
       }
       if (speaking) await speaking;
+      // A kept picture asked for in words only Claude understood comes once it has spoken.
+      if (kept) await showSaved(kept);
     } catch (error) {
       display.setActivity('idle');
       display.react('failed');
@@ -549,6 +555,18 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
       else sayNext();
     }
   }
+
+  /** Becomes a picture for a while, looking at the owner, without a word. */
+  async function glimpse(search: string): Promise<void> {
+    const picture = await preparePicture('', search);
+    if (!picture || !display.transformInto(picture.form, picture.label)) return;
+    display.setActivity('idle');
+    await new Promise(resolve => setTimeout(resolve, glimpseMs));
+    display.showBeing();
+  }
+
+  const showSaved = (saved: SavedForm) => savedForeground(saved)
+    .then(form => { display.transformInto(form, saved.label); }, error => console.warn('Falha ao mostrar a foto.', error));
 
   // Lines the addons say on their own (a timer rang) wait for a free moment.
   const lines: string[] = [];
@@ -674,7 +692,7 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
   // With DEBUG=1 and ANYGOSHI_TEST_QUESTIONS, a turn can be started from the
   // console without speaking: the main process answers the next test question.
   void window.anygoshi.debugMode().then(debug => {
-    if (debug) Object.assign(window, { anygoshiTurn: () => turn(new ArrayBuffer(0)) });
+    if (debug) Object.assign(window, { anygoshiTurn: () => turn(new ArrayBuffer(0)), anygoshiPursue: pursue });
   });
 
   reset.addEventListener('click', async () => {
@@ -696,5 +714,12 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
     void runTurn(() => window.anygoshi.greet(arrival));
     return true;
   }
-  return { notify, speakFirst, configure };
+  /** Goes after something it wants from the owner, when the moment is free. */
+  function pursue(): void {
+    if (muted && !mutedByQuiet) return;
+    if (hearing || turnRunning || held || display.focused || document.querySelector('dialog[open]')) return;
+    if (muted) setMuted(false);
+    void runTurn(() => window.anygoshi.pursue());
+  }
+  return { notify, speakFirst, pursue, configure };
 }

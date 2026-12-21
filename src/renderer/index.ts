@@ -35,7 +35,7 @@ async function start(): Promise<void> {
 
   bindSurface(canvas, display.swarm.width, display.swarm.height, display);
   bindShortcuts(display);
-  const { notify, speakFirst, configure } = bindVoiceControl(display, known => company.setKnown(known), () => company.lookAgain());
+  const { notify, speakFirst, pursue, configure } = bindVoiceControl(display, known => company.setKnown(known), () => company.lookAgain());
   const known = await window.anygoshi.knownOwner();
   const camera = bindCamera((face, who) => {
     display.see(face);
@@ -44,7 +44,7 @@ async function start(): Promise<void> {
     console.warn('Câmera indisponível.', error);
     if (error instanceof CameraDenied) notify('Permita a câmera nos Ajustes do Mac para eu te olhar.');
   }, sight => { void window.anygoshi.sight(sight).catch(() => {}); });
-  const company = bindCompany(display, known, speakFirst, camera);
+  const company = bindCompany(display, known, speakFirst, pursue);
   const paintAddons = bindAddonViews(display, document.querySelector<HTMLElement>('.addons')!);
   if (await window.anygoshi.debugMode()) {
     startDebug(() => display.state);

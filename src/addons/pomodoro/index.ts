@@ -4,7 +4,7 @@
 // ends is a tomato; the tomatoes of the day stay on screen. All understood
 // locally, with no call to Claude.
 import type { Addon, AddonHost, AddonModule, Heard, Words } from '../addon';
-import { duration, hasWord, sayDuration } from '../words';
+import { asksAbout, duration, hasWord, sayDuration } from '../words';
 
 export type PomodoroPhase = 'focus' | 'break' | 'long-break';
 
@@ -36,6 +36,7 @@ const today = () => new Date().toDateString();
 
 export const pomodoro: AddonModule = {
   name: 'pomodoro',
+  can: 'Cycles of focus and rest, drawn as a ring around you: 25 minutes of focus unless they give a length, then a break. While they focus you answer nothing else. Wording: "pomodoro", "pomodoro de <duration>", "fecha o pomodoro".',
   create(host: AddonHost): Addon {
     let state: PomodoroState | undefined;
     let handle: ReturnType<typeof setTimeout> | undefined;
@@ -93,7 +94,7 @@ export const pomodoro: AddonModule = {
           // Focusing, nothing else is answered.
           return state.phase === 'focus' ? { say: '' } : undefined;
         }
-        if (!opens(plain) || closes(plain)) return undefined;
+        if (!opens(plain) || closes(plain) || asksAbout(plain)) return undefined;
         const asked = duration(plain);
         focusLength = asked && asked.ms >= minute ? asked.ms : focusMs;
         enter('focus', focusLength);

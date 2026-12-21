@@ -19,6 +19,8 @@ export interface Heard {
   look?: true;
   /** A saved picture to turn into. */
   form?: SavedForm;
+  /** Understood, but it could not be done; `say` tells why. */
+  missed?: true;
 }
 
 /** What the app gives an addon. */
@@ -40,6 +42,8 @@ export interface AddonModule {
   readonly name: string;
   /** A field of Claude's reply, and how to fill it, in English for Claude. */
   readonly reply?: { field: z.ZodType; instructions: string };
+  /** What it does and the wording it understands, in English for Claude, who words misheard requests again and tells the owner what they can ask. */
+  readonly can?: string;
   create(host: AddonHost): Addon;
 }
 
@@ -50,6 +54,8 @@ export interface Addon {
   holding?(): boolean;
   /** Acts on its field of a reply. Resolves with a line to say when it failed. */
   onReply?(value: unknown): Promise<string | undefined>;
+  /** What Claude should know of its state this turn, in one line. */
+  note?(): string | undefined;
   /** Its state for the screen, or undefined when there is nothing to show. */
   state?(): unknown;
   /** Something the screen hands it (a picture pasted in). */
@@ -62,4 +68,6 @@ export interface Words {
   text: string;
   /** Lower case, without accents or punctuation, single spaces. */
   plain: string;
+  /** Claude worded this, so it is surely a request and names can be matched loosely. */
+  mended?: true;
 }

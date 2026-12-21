@@ -102,6 +102,8 @@ export interface VoiceReply {
   color: string;
   /** What the owner asked, this turn, to be remembered at once. */
   remember?: string[];
+  /** A request the addons missed, worded again so they understand it. */
+  command?: string;
   /** The addons' fields (see src/addons/). */
   addons?: Record<string, unknown>;
 }
@@ -176,8 +178,10 @@ export interface VoiceTurn {
   watch?: true;
   /** It asked who they are and waits for the answer, so the microphone stays open longer. */
   waiting?: boolean;
-  /** A saved picture to turn into, answered locally. */
+  /** A saved picture to turn into: at once when answered locally, after the speech in a reply. */
   form?: SavedForm;
+  /** Search words for a picture to become for a moment, looking at the owner, without a word. */
+  glimpse?: string;
   /** How long transcribing and replying took, in milliseconds. */
   timing?: { hearMs: number; thinkMs: number };
   notice?: string;

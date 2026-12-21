@@ -64,14 +64,14 @@ const decide = 'You decide whether answering the owner needs a web search. It do
  * thinking, a short prompt and the last exchanges for context. Its tokens are
  * counted, but it does not take one of the day's calls. Failing, it never searches.
  */
-export async function searchFor(client: Anthropic, model: string, words: string, recent: string[], signal: AbortSignal): Promise<string | undefined> {
+export async function searchFor(client: Anthropic, model: string, words: string, recent: string[], signal: AbortSignal, abilities: string): Promise<string | undefined> {
   try {
     const response = await client.messages.create({
       model,
       max_tokens: 60,
       thinking: { type: 'disabled' },
       output_config: { effort: 'low' },
-      system: decide,
+      system: `${decide}\n\nThe companion does these itself:\n${abilities}\nThe owner's words come from a transcriber that mishears. When, read aloud in Portuguese, they sound like a request for one of these or like a name listed here, that is what was said: NONE.`,
       messages: [{ role: 'user', content: `[today: ${new Date().toLocaleDateString('pt-BR')}]\n${recent.map(line => `${line}\n`).join('')}Owner now: ${words}` }],
     }, { signal });
     meter.spend(response.usage);

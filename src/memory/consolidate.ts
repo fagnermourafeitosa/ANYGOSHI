@@ -9,6 +9,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { type Mood, moodBaseline, moodNames } from '../mood';
 import { apiKey, model } from '../reply';
+import { type NewWant, outcomes, type Outcome, type Wants } from '../company/wants';
 import { type Fact, type FactKind, factKinds, type Memory } from './store';
 
 // The resting mood moves at most this much per conversation, and never further
@@ -32,6 +33,16 @@ Facts are short sentences, one idea each, always in mind in every later conversa
 - self: about you: tastes and opinions you expressed and would keep, things you like to do, how you see yourself.
 Add only what is new and lasting. When something known changed or became more precise, update that fact by its id instead of adding a new one. Forget a fact when it turned out wrong or the owner asked you to forget it. Most conversations add nothing or one or two facts.
 
+want: something you now want from the owner or want to live with them, that grew out of this conversation and that you will pursue on your own over the next days: a curiosity, an opinion to test, something to do together. One thing, concrete, that a short exchange can satisfy, about what they brought up themselves. You are curious by nature: whenever the owner told you something of their own life, plans, tastes or doings, however small, there is something you want, often how a thing they mentioned turns out, and you fill in every want field. Never a duty, advice or a reminder, and never about pain, illness, money trouble or a fight. Leave all the want fields empty only when you already have a want, or when they told you nothing of themselves: just commands, tests or questions about the world. Never want again what you wanted before.
+- want: completes "I wanted ...", starting with "to".
+- want_because: what in the conversation made you want it.
+- want_ask: how you ask for it, out loud, in Brazilian Portuguese: one short, warm, spoken sentence. You say it hours or days later, with no greeting and nothing about when you talked, so it must be clear by itself.
+- want_guess: for when the question went unanswered: your own guess or opinion about it, in Brazilian Portuguese, one short spoken sentence, not a question, in other words.
+- want_picture: 2 to 5 English words naming one concrete object that stands for it.
+- want_near: 4 to 8 single Portuguese words, separated by commas, that the owner would use when talking about something close to it. No common words.
+
+want_outcome: only when you already have a want and this conversation settled it: "got: " and one sentence with what you learned or got, "later: " when they put it off, "stop: " when they do not want it brought up. Empty otherwise, also when it did not come up.
+
 mood_shift: how this conversation moves your resting temper, each feeling -0.08 to 0.08, almost always 0 or very small; only something that would stay with you for days moves it.`;
 
 const shift = z.number().describe('-0.08 to 0.08, usually 0');
@@ -42,11 +53,25 @@ const summarySchema = z.object({
   add: z.array(z.object({ kind: z.enum(factKinds as [FactKind, ...FactKind[]]), text: z.string() })),
   update: z.array(z.object({ id: z.number().int(), text: z.string() })),
   forget: z.array(z.number().int()),
+  want: z.string(),
+  want_because: z.string(),
+  want_ask: z.string(),
+  want_guess: z.string(),
+  want_picture: z.string(),
+  want_near: z.string(),
+  want_outcome: z.string(),
   mood_shift: z.object(Object.fromEntries(moodNames.map(name => [name, shift])) as Record<typeof moodNames[number], typeof shift>),
 });
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const time = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeStyle: 'short' });
+
+/** "got: ..." as an outcome and its text, or undefined. */
+export function outcomeIn(line: string): { outcome: Outcome; text: string } | undefined {
+  const [, kind, text] = /^\s*(\w+)\s*:\s*(.*)$/s.exec(line) ?? [];
+  const outcome = outcomes.find(name => name === kind?.toLowerCase());
+  return outcome && { outcome, text };
+}
 
 function listFacts(facts: Fact[]): string {
   if (!facts.length) return '(none yet)';
@@ -57,7 +82,7 @@ function listFacts(facts: Fact[]): string {
  * Sums up one conversation into the memory. Returns false when there was
  * nothing to sum up (no turns), in which case the conversation is dropped.
  */
-export async function sumUpEpisode(memory: Memory, episode: number, signal?: AbortSignal): Promise<boolean> {
+export async function sumUpEpisode(memory: Memory, episode: number, wants?: Wants, signal?: AbortSignal): Promise<boolean> {
   const turns = memory.turns(episode);
   if (!turns.length) {
     memory.dropEpisode(episode);
@@ -73,6 +98,7 @@ export async function sumUpEpisode(memory: Memory, episode: number, signal?: Abo
     return false;
   }
   meter.check();
+  const wanted = wants?.current();
   const facts = memory.facts().slice(0, 40);
   const client = new Anthropic({ maxRetries: 0, apiKey: await apiKey() });
   const account = meter.reserve('summary');
@@ -82,7 +108,7 @@ export async function sumUpEpisode(memory: Memory, episode: number, signal?: Abo
     system: instructions,
     messages: [{
       role: 'user',
-      content: `Conversation on ${time.format(new Date(turns[0].at))}:\n${transcript}\n\nWhat you keep now:\n${listFacts(facts)}`,
+      content: `Conversation on ${time.format(new Date(turns[0].at))}:\n${transcript}\n\nWhat you keep now:\n${listFacts(facts)}\n\nWhat you want now: ${wanted ? `${wanted.want}, because ${wanted.because}` : '(nothing)'}\nWhat you wanted before: ${(memory.value('company:wanted') as string[] | undefined)?.join('; ') || '(nothing yet)'}`,
     }],
     output_config: { effort: 'low', format: betaZodOutputFormat(summarySchema) },
   }, { signal });
@@ -103,6 +129,17 @@ export async function sumUpEpisode(memory: Memory, episode: number, signal?: Abo
     baseline[name] = clamp(moved, moodBaseline[name] - maxDrift, moodBaseline[name] + maxDrift);
   }
   memory.setBaseline(baseline);
+
+  // The want it had is settled first; a new one comes only when there is none.
+  const settled = wanted && outcomeIn(result.want_outcome);
+  if (settled && wants?.current()?.since === wanted.since) wants.settle(settled.outcome, settled.text);
+  const born: NewWant = {
+    want: result.want, because: result.want_because, ask: result.want_ask, guess: result.want_guess,
+    picture: result.want_picture, near: result.want_near,
+  };
+  if (!wanted && wants?.adopt(born)) {
+    memory.setValue('company:wanted', [...(memory.value('company:wanted') as string[] | undefined ?? []), born.want].slice(-12));
+  }
 
   memory.sumUp(episode, result.summary.trim(), result.feeling.trim(), result.importance);
   return true;

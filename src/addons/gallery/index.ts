@@ -40,6 +40,8 @@ const ownerAfter = /^(?:minha|mim|eu)\b/;
 const lists = /\bquem (?:voce|vc|tu) (?:conhece|lembra|tem)\b|\bde quem (?:voce|vc|tu)? ?tem (?:image[mn]s?|fotos?)\b|\b(?:quais|que) (?:image[mn]s?|fotos?) (?:voce|vc|tu)? ?(?:tem|guardou)\b|\blist\w* (?:as |suas )?(?:image[mn]s?|fotos?)\b/;
 // Showing by name alone: "mostra o Fabio". Taken only when the name is kept.
 const showsName = /\b(?:mostr\w*|exib\w*)\s+(?:(?:o|a|os|as|me|pra mim|pro|pra)\s+)*(.+)$/;
+// Said after the name, not part of it.
+const polite = /(?: (?:pra|para) (?:mim|eu ver)| por favor| ai| de novo)+$/;
 // A question is not a name.
 const asking = /^(?:quem|que|qual|quais|como|onde|quando|por que|porque|cade)\b/;
 const declines = /^(?:ninguem|esquece\w*|deixa\w*|nada|nao|cancela\w*)\b/;
@@ -60,7 +62,9 @@ function incoming(input: unknown): Incoming | undefined {
  */
 function properName(words: Words, plain: string): string | undefined {
   const count = plain.split(' ').length;
-  const said = words.text.trim().replace(/[.!?,]+$/, '').split(/\s+/).slice(-count);
+  const after = polite.exec(words.plain)?.[0].trim().split(' ').length ?? 0;
+  const all = words.text.trim().split(/\s+/);
+  const said = all.slice(0, all.length - after).slice(-count).map(word => word.replace(/[.!?,]+$/, ''));
   if (said.length !== count || !/^\p{Lu}/u.test(said[0])) return undefined;
   const linking = /^(?:de|da|do|das|dos|e)$/i;
   return said.every(word => /^\p{Lu}/u.test(word) || linking.test(word)) ? said.join(' ') : undefined;
@@ -78,6 +82,7 @@ function nameIn(words: Words): { name: string; plain: string } | undefined {
 
 export const gallery: AddonModule = {
   name: 'gallery',
+  can: 'Keeps pictures by name and becomes them. To keep one, the owner pastes a picture on the window with Command V and then says the name; a photo you take of them is kept too. Wording to show one: "mostra foto de <name>", with the name exactly as listed in the turn, or "mostra minha foto" for the owner. A name that is not listed is not kept.',
   create(host) {
     let items = host.load<Item[]>('items') ?? [];
     let waiting: (Incoming & { at: number }) | undefined;
@@ -92,13 +97,16 @@ export const gallery: AddonModule = {
       host.save('items', items);
     }
 
-    function find(plain: string): Item | undefined {
+    // How far a name may be from a kept one and still be it misheard.
+    const near = (item: Item) => Math.max(1, Math.floor(item.plain.length / 3));
+
+    function find(plain: string, loose = false): Item | undefined {
       let best: Item | undefined;
       let bestDistance = Infinity;
       for (const item of items) {
         const apart = distance(plain, item.plain);
         // Transcription slips in longer names; a short one must match, or it is another word.
-        if (apart <= Math.floor(item.plain.length / 6) && apart < bestDistance) {
+        if (apart <= (loose ? near(item) : Math.floor(item.plain.length / 6)) && apart < bestDistance) {
           best = item;
           bestDistance = apart;
         }
@@ -120,7 +128,7 @@ export const gallery: AddonModule = {
         const png = new Uint8Array(readFileSync(join(host.folder, item.file)));
         return { say: '', form: { label: item.name, png, bounds: item.bounds, aspectRatio: item.aspectRatio } };
       } catch {
-        return { say: `Perdi a foto de ${item.name}.` };
+        return { say: `Perdi a foto de ${item.name}.`, missed: true };
       }
     }
 
@@ -132,6 +140,8 @@ export const gallery: AddonModule = {
         waiting = { ...picture, at: Date.now() };
         host.say('Quem é?');
       },
+
+      note: () => items.length ? `[pictures kept in the gallery: ${items.map(item => item.plain === ownerKey ? 'the owner' : item.name).join(', ')}]` : undefined,
 
       hear(words) {
         if (waiting && Date.now() - waiting.at > namingMs) waiting = undefined;
@@ -160,17 +170,26 @@ export const gallery: AddonModule = {
         const who = asked[2].trim();
         if ((!who && ownerBefore.test(asked[1])) || ownerAfter.test(who)) {
           const owner = items.find(item => item.plain === ownerKey);
-          return owner ? form(owner) : { say: 'Ainda não tenho foto sua.' };
+          return owner ? form(owner) : { say: 'Ainda não tenho foto sua.', missed: true };
         }
         if (!who) return undefined;
         return keptOrUnknown(who);
 
         /** A kept picture; a name with none, answered here; anything else Claude may find. */
-        function keptOrUnknown(target: string): Heard | undefined {
-          const item = find(target);
+        function keptOrUnknown(said: string): Heard | undefined {
+          const target = said.replace(polite, '');
+          const item = find(target, words.mended);
           if (item) return form(item);
           const name = properName(words, target);
-          return name ? { say: `Não tenho foto de ${name}. Cola uma que eu guardo.` } : undefined;
+          // Close to a kept name, it is most likely that one misheard: shown, and named so a mistake is clear.
+          const close = find(target, true);
+          if (close && name) {
+            const found = form(close);
+            return found?.form ? { ...found, say: `Achei: ${close.name}.` } : found;
+          }
+          // The same in lower case may be a thing: Claude, who has the list, decides.
+          if (close) return undefined;
+          return name ? { say: `Não tenho foto de ${name}. Cola uma que eu guardo.`, missed: true } : undefined;
         }
       },
     };

@@ -4,14 +4,16 @@
 import { z } from 'zod';
 import type { Addon, AddonHost, AddonModule, Heard } from './addon';
 import { agenda } from './agenda';
+import { clock } from './clock';
 import { gallery } from './gallery';
 import { photo } from './photo';
 import { pomodoro } from './pomodoro';
 import { timer } from './timer';
+import type { SavedForm } from '../voice';
 import { words } from './words';
 
 /** Every addon, in the order they hear the owner. */
-export const addonModules: readonly AddonModule[] = [pomodoro, gallery, timer, agenda, photo];
+export const addonModules: readonly AddonModule[] = [pomodoro, gallery, timer, clock, agenda, photo];
 
 /** The addons' fields of Claude's reply, as one object. */
 export const addonReplyField = z.object(Object.fromEntries(
@@ -22,6 +24,12 @@ export const addonReplyField = z.object(Object.fromEntries(
 export const addonInstructions = addonModules
   .filter(module => module.reply)
   .map(module => `- ${module.name}: ${module.reply!.instructions}`)
+  .join('\n');
+
+/** What the addons do and how to ask, for the system prompt. */
+export const addonAbilities = addonModules
+  .filter(module => module.can)
+  .map(module => `- ${module.name}: ${module.can}`)
   .join('\n');
 
 export interface AddonIO {
@@ -54,8 +62,8 @@ export function createAddons(io: AddonIO) {
 
   return {
     /** The owner's words: answered by an addon, or undefined for Claude to answer. */
-    hear(text: string): Heard | undefined {
-      const heard = words(text);
+    hear(text: string, mended?: true): Heard | undefined {
+      const heard = { ...words(text), mended };
       const held = holding();
       for (const addon of addons.values()) {
         if (held && !addon.holding?.()) continue;
@@ -65,6 +73,21 @@ export function createAddons(io: AddonIO) {
       // Held: whatever no addon took goes unanswered.
       return held ? { say: '' } : undefined;
     },
+
+    /**
+     * Does what the owner asked in words the addons missed, as Claude worded it
+     * again. The reply already says what is being done, so only a failure is said.
+     * Returns a picture to turn into, when that was the request.
+     */
+    run(command: string): SavedForm | undefined {
+      const answer = this.hear(command, true);
+      if (!answer || answer.look) io.say('Não consegui fazer isso.');
+      else if (answer.missed) io.say(answer.say);
+      return answer?.form;
+    },
+
+    /** The addons' state in words, for Claude's turn. */
+    notes: () => [...addons.values()].map(addon => addon.note?.()).filter(Boolean).join('\n'),
 
     /** True while an addon holds the conversation. */
     holding,

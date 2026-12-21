@@ -37,6 +37,8 @@ const bridge: AnygoshiBridge = {
   sight: sight => ipcRenderer.invoke(channels.sight, sight),
   look: (photo, words) => ipcRenderer.invoke(channels.look, photo, words),
   ownerHere: () => ipcRenderer.invoke(channels.ownerHere),
+  wantsNow: () => ipcRenderer.invoke(channels.wantsNow),
+  pursue: () => ipcRenderer.invoke(channels.pursue),
   onLonging: listener => { ipcRenderer.on(channels.longing, (_, level: number) => listener(level)); },
   debugMode: () => ipcRenderer.invoke(channels.debug),
   onAsking: listener => { ipcRenderer.on(channels.asking, () => listener()); },

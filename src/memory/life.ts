@@ -3,10 +3,11 @@
 // the owner starts a new one, after a long silence, or when the app closes;
 // it is summed up in the background. What was not summed up (the app closed
 // too fast) is summed up at the next start.
+import { createWants, type Want } from '../company/wants';
 import { createReunions } from '../company/reunion';
 import { moodBaseline, type MoodState } from '../mood';
 import type { VoiceReply } from '../voice';
-import { sumUpEpisode } from './consolidate';
+import { outcomeIn, sumUpEpisode } from './consolidate';
 import { createRecall } from './recall';
 import { type FactKind, factKinds, openMemory, type SavedAnimation } from './store';
 
@@ -36,12 +37,20 @@ export function createLife(file: string, log: (line: string) => void) {
     closeness: () => (memory.baseline() ?? moodBaseline).close,
   });
 
+  // What it wants from the owner, for days (see company/wants.ts).
+  const wants = createWants({
+    load: () => memory.value('company:want'),
+    save: (want: Want | null) => memory.setValue('company:want', want),
+    remember: text => memory.keepMoment(text),
+    keep: text => memory.addFact('bond', text),
+  });
+
   function sumUp(id: number): Promise<void> {
-    const job = sumUpEpisode(memory, id)
+    const job = sumUpEpisode(memory, id, wants)
       .then(kept => {
         if (!kept) return;
         mood?.setBaseline(memory.baseline() ?? moodBaseline);
-        log(`[memória] conversa ${id} guardada · ${memory.facts().length} fatos`);
+        log(`[memória] conversa ${id} guardada · ${memory.facts().length} fatos${wants.current() ? ` · quer ${wants.current()!.want}` : ''}`);
       })
       .catch(error => console.warn('Não foi possível guardar a conversa; tento de novo na próxima vez.', error))
       .finally(() => summing.delete(job));
@@ -58,7 +67,18 @@ export function createLife(file: string, log: (line: string) => void) {
     void sumUp(id);
   }
 
+  // A long silence ends the conversation by itself, so what came of it is ready
+  // when they meet again.
+  const silence = setInterval(() => {
+    if (episode === undefined || Date.now() - lastTurn <= silenceEndsConversation) return;
+    close();
+    onConversationEnd();
+  }, 60_000);
+  silence.unref();
+
   return {
+    wants,
+
     /** Sums up what an earlier run left behind. */
     async start(): Promise<void> {
       for (const { id } of memory.unsummed()) await sumUp(id);
@@ -87,6 +107,7 @@ export function createLife(file: string, log: (line: string) => void) {
         return notes || undefined;
       },
       remind: (words: string) => recall.remind(words, mentioned),
+      wanting: (words: string) => wants.note(words),
     },
 
     /** Before a turn: after a long silence, the old conversation ends here. */
@@ -116,10 +137,17 @@ export function createLife(file: string, log: (line: string) => void) {
     /** Writes a turn down as it happens, and keeps the animations Claude wrote. */
     record(heard: string, reply: VoiceReply): void {
       episode ??= memory.openEpisode();
-      memory.addTurn(episode, heard, reply.speech);
+      const first = wants.answered();
+      memory.addTurn(episode, first ? `(before this, you spoke first, about something you want: "${first}") ${heard}` : heard, reply.speech);
       lastTurn = Date.now();
       // What the owner asked to keep is kept at once, not at the end of the conversation.
       for (const line of reply.remember ?? []) {
+        const settled = outcomeIn(String(line));
+        if (settled) {
+          wants.settle(settled.outcome, settled.text);
+          log(`[vontade] ${settled.outcome}: ${settled.text}`);
+          continue;
+        }
         const [, kind, text] = /^\s*(\w+)\s*:\s*(.+)$/.exec(String(line)) ?? [];
         if (factKinds.includes(kind as FactKind) && text?.trim()) memory.addFact(kind as FactKind, text.trim());
       }

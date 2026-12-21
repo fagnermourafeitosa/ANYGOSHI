@@ -24,7 +24,7 @@ src/
   voice.ts           tipos compartilhados do turno (resposta, momentos, posturas)
   mood.ts            humor: dimensões, decaimento, humor de repouso
   memory/            memória longa em SQLite: store, resumo, lembrança, vida
-  company/           saudade, reencontro e quem é o dono (lado do main)
+  company/           saudade, reencontro, vontades e quem é o dono (lado do main)
   face.ts            assinatura de um rosto (SFace), no Mac
   face-finder.ts     acha rostos (YuNet) para um corpo cujo navegador não acha, como o tablet
   addons/            habilidades pedidas pelo dono, uma pasta cada
@@ -60,6 +60,7 @@ Fora do git: `dist/`, `vendor/`, `node_modules/`, bancos e logs (veja `.gitignor
 | Coisa nova | Onde |
 | --- | --- |
 | Uma habilidade (comando, lembrete, integração) | uma pasta em `src/addons/<nome>/`, listada em `src/addons/index.ts`. Nada mais muda |
+| O que um addon sabe fazer e as palavras para pedir | `can` do addon, em inglês. O Claude usa para responder "o que você pode fazer?" e para corrigir pedidos mal transcritos (`command`) |
 | O desenho do estado de um addon | `src/renderer/addons/<nome>-view.ts` |
 | Um comando que não precisa entender linguagem | `hear()` do addon, com regex e `hasWord` de `src/addons/words.ts` |
 | Algo que só o Claude entende (datas, intenção) | um campo `reply` do addon, de texto simples, e `onReply` para agir |
@@ -69,6 +70,7 @@ Fora do git: `dist/`, `vendor/`, `node_modules/`, bancos e logs (veja `.gitignor
 | Algo que ele faz parado | `src/renderer/idle/actions/` |
 | Uma reação a algo que aconteceu | um gatilho em `src/renderer/reactions/reaction.ts`, a reação no arquivo da categoria, e quem percebe o evento chama `display.react()` |
 | Algo que ele lembra | `src/memory/`: fato, resumo ou valor (`life.value` / `setValue`) |
+| Algo que ele quer do dono, e como insiste | `src/company/wants.ts`; nasce em `src/memory/consolidate.ts` |
 | Personalidade e regras para o Claude | `src/prompt.md` |
 | Uma ideia maior antes de implementar | uma spec em `specs/` |
 
@@ -99,7 +101,7 @@ A exceção são os comandos locais: neles, as palavras que disparam o comando s
 - O que não precisa de entendimento roda no Mac, de graça: transcrição, voz, comandos de addon, reflexos, avisos.
 - Comandos são determinísticos: um addon entende as palavras e responde com uma frase fixa. Só vai para o Claude o que exige entendimento.
 - O modelo é o Haiku 5.5. Nada de chamada extra ao Claude quando a resposta normal pode carregar o dado (um campo a mais no schema).
-- A câmera só liga ao abrir, até ele saber quem está ali, ou quando o dono pede. Nada a mantém ligada.
+- A câmera fica ligada enquanto a janela está ativa e a opção Câmera do painel permite. Procurar e reconhecer rostos roda no Mac, sem chamar o Claude.
 - Foto vai para o Claude uma vez e sai do histórico. O microfone fecha sozinho no silêncio.
 - Antes de algo que gasta, pense no custo por fala e diga.
 
@@ -109,7 +111,7 @@ Cada funcionalidade é um módulo com um contrato pequeno. Addons não se conhec
 
 ### Limites da API do Claude
 
-- **Tamanho do schema da resposta.** A API compila o schema numa gramática com limite. Passou do limite, toda resposta falha (`The compiled grammar is too large`). Campos novos: texto simples ou lista de texto. Nada de enum nem objeto aninhado novo.
+- **Tamanho do schema da resposta.** A API compila o schema numa gramática com limite. Passou do limite, toda resposta falha (`The compiled grammar is too large`). Campos novos: texto simples. Uma lista de texto a mais já passou do limite em 21/12/2026. Nada de enum nem objeto aninhado novo.
 - **Histórico só cresce.** O raciocínio do Claude fica preso ao que veio antes dele; reescrever uma mensagem antiga faz a próxima chamada falhar. Para tirar algo (a foto), troque antes de entrar no histórico e tire os blocos de raciocínio daquela resposta.
 - **Prompt de sistema fixo** para o cache; dados do turno vão na mensagem do usuário.
 

@@ -48,6 +48,8 @@ export const channels = {
   forgetOwner: 'company:forget-owner',
   sight: 'company:sight',
   longing: 'company:longing',
+  wantsNow: 'company:wants-now',
+  pursue: 'company:pursue',
   addonSay: 'addons:say',
   addonView: 'addons:view',
   addonInput: 'addons:input',
@@ -109,6 +111,10 @@ export interface AnygoshiBridge {
   look(photo: Uint8Array, words: string): Promise<VoiceTurn>;
   /** The camera sees the owner. Resolves with how much it missed them when this is a reunion. */
   ownerHere(): Promise<{ longing: number } | undefined>;
+  /** The owner is here: whether Anygoshi would go after something it wants from them now. */
+  wantsNow(): Promise<boolean>;
+  /** It goes after it: a line to say, or a picture to show in silence. */
+  pursue(): Promise<VoiceTurn>;
   /** How much it misses the owner, 0 to 1, sent now and then. */
   onLonging(listener: (level: number) => void): void;
   /** A line an addon says on its own (a timer rang), to speak when the moment is free. */

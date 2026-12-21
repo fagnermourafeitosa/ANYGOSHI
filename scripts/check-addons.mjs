@@ -1,0 +1,59 @@
+import { build } from 'esbuild';
+import { createRequire } from 'node:module';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import assert from 'node:assert/strict';
+const out = 'dist/check-addons.cjs';
+const dir = mkdtempSync(join(tmpdir(), 'anygoshi-test-'));
+try {
+  await build({ stdin: { contents: "export * from './src/addons'; export { sayTime } from './src/addons/clock';", resolveDir: process.cwd() }, bundle: true, platform: 'node', packages: 'external', loader: { '.applescript': 'text' }, outfile: out });
+  const { createAddons, sayTime } = createRequire(import.meta.url)('../' + out);
+  mkdirSync(join(dir, 'gallery'));
+  writeFileSync(join(dir, 'gallery/1.png'), 'x');
+  const items = [{ name: 'Marta', plain: 'marta', file: '1.png', bounds: { x: 0, y: 0, width: 1, height: 1 }, aspectRatio: 1, at: 1 }];
+  const said = [];
+  const addons = createAddons({ say: text => said.push(text), show() {}, load: key => key === 'addon:gallery:items' ? items : undefined, save() {}, folder: name => join(dir, name) });
+
+  // Only asking for a photo takes one.
+  for (const text of ['Tira uma foto minha', 'Faz uma selfie', 'Bate um retrato meu', 'Me fotografa']) assert.ok(addons.hear(text)?.look, text);
+  for (const text of ['Como eu faço pra guardar uma foto?', 'Monstra a foto da Marta', 'Gostei dessa foto']) assert.equal(addons.hear(text), undefined, text);
+
+  // What the timer is for is not stopping it.
+  assert.match(addons.hear('Timer de cinco minutos para tirar o pão').say, /5 minutos/);
+  assert.match(addons.notes(), /tirar o pão/);
+  assert.equal(addons.hear('Para o timer').say, 'Cancelado.');
+  assert.equal(addons.hear('Para o timer').missed, true);
+
+  // A name close to a kept one is that one misheard, a word goes to Claude, and another name is answered here.
+  for (const text of ['Mostra a Marca', 'Mostre a Marca pra mim']) {
+    assert.equal(addons.hear(text).form.label, 'Marta', text);
+    assert.equal(addons.hear(text).say, 'Achei: Marta.');
+  }
+  assert.equal(addons.hear('Mostra a marca'), undefined);
+  assert.match(addons.hear('Mostra a Paula, por favor').say, /foto de Paula\./);
+
+  // Claude's rewording: the picture comes back, and only failures are said.
+  assert.equal(addons.run('mostra foto de Marta').label, 'Marta');
+  assert.equal(addons.run('mostra foto de Marca').label, 'Marta');
+  assert.deepEqual(said, []);
+  addons.run('cancela o timer');
+  addons.run('faz um café');
+  assert.deepEqual(said, ['Não tem nada marcado.', 'Não consegui fazer isso.']);
+
+  const at = (hour, minute) => sayTime(new Date(2026, 0, 1, hour, minute));
+  assert.deepEqual([at(18, 56), at(13, 0), at(0, 5), at(12, 30), at(14, 0)],
+    ['São 6 e 56 da noite.', 'É uma da tarde.', 'É meia-noite e 5.', 'É meio-dia e 30.', 'São duas da tarde.']);
+  assert.ok(addons.hear('Que horas são?').say);
+  assert.ok(addons.hear('Que dia é hoje?').say);
+  assert.equal(addons.hear('Que horas é o jogo do Brasil?'), undefined);
+  // Asking about the pomodoro does not start one.
+  for (const text of ['O que é um pomodoro?', 'Como eu uso o pomodoro?', 'Você sabe fazer pomodoro?']) assert.equal(addons.hear(text), undefined, text);
+  assert.match(addons.hear("Abre o promo d'ouro").say, /Pomodoro aberto/);
+  console.log('Addon checks passed.');
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(out, { force: true });
+}
+// A pomodoro left open would keep the process alive for its whole focus.
+process.exit(process.exitCode);

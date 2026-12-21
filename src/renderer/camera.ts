@@ -1,9 +1,8 @@
 // Where the person is: the camera, read a few times a second by the face
-// finder. It is on only when there is a reason: to see who is there when Anygoshi
-// opens, or because the owner asked; the rest of the time it is off. The eyes follow
-// the owner, or the largest face when the owner is not among them. To tell them
-// apart, a small crop of the face goes to the main process now and then, is
-// compared there and dropped. A whole frame leaves this module only as a photo
+// finder. It is on while the window is in focus and the owner's setting allows it.
+// The eyes follow the owner, or the largest face when the owner is not among them.
+// To tell them apart, a small crop of the face goes to the main process now and
+// then, is compared there and dropped. A whole frame leaves this module only as a photo
 // the owner asked for, never for a greeting.
 import type { Landmark, Sight, Who } from '../company/who';
 import type { SeenFace } from './being';
@@ -18,11 +17,8 @@ export class CameraDenied extends Error {}
 
 // The uninterrupted period of focus in which the camera may be used at all.
 let session: AbortController | undefined;
-// The camera on, following faces; and how to turn it on and off, once bound.
+// The camera on, following faces.
 let watching: AbortController | undefined;
-let watch: { start(): void; stop(): void } | undefined;
-// Someone wants to know who is there.
-let looking = false;
 // The owner's face is known, so faces are worth comparing.
 let recognizing = false;
 const identity = new Identity<DetectedFace>();
@@ -31,8 +27,6 @@ let learning: { crops: Uint8ClampedArray[]; last: number; finish(): void } | und
 const looksToLearn = 6;
 const lookEveryMs = 350;
 const learnForMs = 10_000;
-// Whoever wanted to know who is there has their answer, or none, by then.
-const lookForMs = 30_000;
 // Smaller than this share of the picture, a face has too few pixels to learn.
 const learnableSize = 0.14;
 
@@ -47,10 +41,9 @@ export function setRecognizing(value: boolean): void {
   identity.reset();
 }
 
-/** Looks at the person in front for a few seconds, to learn their face. Turns the camera on for it; empty when it may not. */
+/** Looks at the person in front for a few seconds, to learn their face. Empty when the camera is off. */
 export function learnFace(): Promise<Uint8ClampedArray[]> {
-  if (!session || !watch || learning) return Promise.resolve([]);
-  const turnOff = watch.stop;
+  if (!session || !watching || learning) return Promise.resolve([]);
   const { signal } = session;
   return new Promise(resolve => {
     const crops: Uint8ClampedArray[] = [];
@@ -58,13 +51,11 @@ export function learnFace(): Promise<Uint8ClampedArray[]> {
       window.clearTimeout(timer);
       signal.removeEventListener('abort', finish);
       learning = undefined;
-      if (!looking) turnOff();
       resolve(crops);
     };
     const timer = window.setTimeout(finish, learnForMs);
     signal.addEventListener('abort', finish);
     learning = { crops, last: -Infinity, finish };
-    watch?.start();
   });
 }
 
@@ -74,7 +65,6 @@ const focused = () => !document.hidden && document.hasFocus();
 export function bindCamera(onFace: OnFace, onError: (error: unknown) => void, onSight: (sight: Sight) => void = () => {}) {
   let enabled = false;
   let active = false;
-  let restTimer: number | undefined;
   function turnOff(): void {
     if (!watching) return;
     watching.abort();
@@ -91,8 +81,6 @@ export function bindCamera(onFace: OnFace, onError: (error: unknown) => void, on
       onError(error);
     });
   }
-  // Turned off on purpose, whoever was there is taken to stay.
-  watch = { start: turnOn, stop() { identity.reset(); turnOff(); } };
   function stop(): void {
     const interrupted = watching !== undefined;
     session?.abort();
@@ -104,25 +92,11 @@ export function bindCamera(onFace: OnFace, onError: (error: unknown) => void, on
   function sync(): void {
     if (!enabled || !active || !focused()) return stop();
     session ??= new AbortController();
-    if (looking && !watching) {
-      turnOn();
-      rest(lookForMs);
-    }
-  }
-  /** Turns the camera off in a while, unless something else is asked of it. */
-  function rest(afterMs = 0): void {
-    window.clearTimeout(restTimer);
-    restTimer = window.setTimeout(() => {
-      looking = false;
-      if (!learning) watch?.stop();
-    }, afterMs);
+    turnOn();
   }
   return {
     setEnabled(value: boolean) { enabled = value; sync(); },
     setActive(value: boolean) { active = value; sync(); },
-    /** Turns the camera on to see who is there, until `rest` or for half a minute at most. */
-    look() { window.clearTimeout(restTimer); looking = true; sync(); if (watching) rest(lookForMs); },
-    rest,
   };
 }
 

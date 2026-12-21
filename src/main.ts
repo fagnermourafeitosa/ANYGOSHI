@@ -117,7 +117,8 @@ function openDisplay(life: Life): void {
   });
   const conversation = createConversation(self, undefined, {
     ...life.remembering,
-    news: () => [owner.note(), life.remembering.news()].filter(Boolean).join('\n') || undefined,
+    wanting: words => owner.withStranger ? undefined : life.remembering.wanting(words),
+    news: () => [owner.note(), addons.notes(), life.remembering.news()].filter(Boolean).join('\n') || undefined,
   });
   life.onEnd(() => {
     conversation.reset();
@@ -164,6 +165,10 @@ function openDisplay(life: Life): void {
   const cameraActive = () => (!window.isDestroyed() && window.isFocused() && window.isVisible() && !window.isMinimized()) || Boolean(remote?.visible());
   const inactiveCamera = 'Ative a janela do Anygoshi para tirar uma foto.';
 
+  // When the owner last talked: what it wants waits for a quiet stretch.
+  let lastHeard = 0;
+  const quietMs = 3 * 60_000;
+
   async function converse(audio: unknown, dev: unknown, before: unknown): Promise<VoiceTurn> {
     prefetch.clear();
     const heard = Date.now();
@@ -176,6 +181,7 @@ function openDisplay(life: Life): void {
     // Noise the transcriber made nothing of: no answer, not even a notice.
     if (!transcript) return { transcript, said: '', unheard: true };
     const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
+    lastHeard = Date.now();
     if (dev !== true && !owner.withStranger) life.heard();
     // An addon may answer on its own, with no call to Claude. While it wants to know
     // who the person is, a name comes before the addons, and they before a bare word.
@@ -246,15 +252,16 @@ function openDisplay(life: Life): void {
         else life.record(heardAs, reply);
       }
       void addons.act(reply.addons);
+      const form = reply.command?.trim() ? addons.run(reply.command) : undefined;
       // For tuning the prompt: ANYGOSHI_LOG_REPLIES=1 prints every reply with its time.
       if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: thinkMs, reply }, null, 1));
       if (debug) {
         const change = moodNames.filter(name => reply.mood[name]).map(name => `${name} ${signed(reply.mood[name])}`).join(' ');
-        console.log(`[turno] ouvi "${heardAs}" · transcrição ${seconds(hearMs)} · fala pronta ${earlyMs === undefined ? '—' : seconds(earlyMs)} · claude ${seconds(thinkMs)}`);
+        console.log(`[turno] ouvi "${heardAs}" · transcrição ${seconds(hearMs)}${reply.command ? ` · comando "${reply.command}"` : ''} · fala pronta ${earlyMs === undefined ? '—' : seconds(earlyMs)} · claude ${seconds(thinkMs)}`);
         console.log(`        humor Δ ${change || 'nenhum'}${reply.mood.why ? ` (${reply.mood.why})` : ''} → agora: ${describeMood(mood)}`);
         console.log(`        formas ${reply.moments.map(moment => moment.form).join(',')}${reply.keep_form ? ' (fica)' : ''}${reply.moments.some(moment => moment.animations.some(a => a.hold)) ? ' · forma presa' : ''}${reply.color ? ` · cor ${reply.color}` : ''}${reply.image_url || reply.image_search ? ` · imagem "${reply.image_search}" ${reply.image_url}` : ''}`);
       }
-      return { transcript: heardAs, reply, mood, baseline: self.mood.baseline, timing: { hearMs, thinkMs } };
+      return { transcript: heardAs, reply, form, mood, baseline: self.mood.baseline, timing: { hearMs, thinkMs } };
     } catch (error) {
       console.error('Falha ao gerar a resposta.', error);
       return { transcript: heardAs, notice: noticeFor(error) };
@@ -287,11 +294,14 @@ function openDisplay(life: Life): void {
   handle(channels.greet, (arrival): VoiceTurn => {
     if (!arrivals.includes(arrival)) throw new Error('Chegada desconhecida.');
     if (addons.holding()) return { transcript: '', said: '' };
-    const said = owner.greeting(arrival, missed);
+    let said = owner.greeting(arrival, missed);
+    // Together again, what it wants may come right after the hello.
+    const wish = arrival === 'owner' && life.wants.due(true) ? life.wants.attempt() : undefined;
+    if (wish) said = `${said} ${wish.say}`;
     if (debug) console.log(`[dono] ao abrir (${arrival}): ${said}`);
     missed = 0;
     const change = stirred[arrival as Arrival];
-    return { transcript: '', said, waiting: owner.asking, mood: change && self.mood.apply(change) };
+    return { transcript: '', said, waiting: owner.asking || wish !== undefined, mood: change && self.mood.apply(change) };
   });
   const known = () => owner.known(faces.available());
   handle(channels.knownOwner, known);
@@ -312,6 +322,7 @@ function openDisplay(life: Life): void {
   });
   handle(channels.forgetOwner, () => {
     owner.forget();
+    life.wants.drop();
     return known();
   });
   handle(channels.sight, sight => {
@@ -329,6 +340,18 @@ function openDisplay(life: Life): void {
     if (reunion) missed = reunion.longing;
     if (reunion && debug) console.log(`[companhia] reencontro · saudade ${reunion.longing.toFixed(2)}`);
     return reunion;
+  });
+  // What it wants from the owner: only with their face in view and after a quiet stretch.
+  const quiet = () => owner.withOwner && !addons.holding() && Date.now() - lastHeard > quietMs;
+  handle(channels.wantsNow, () => {
+    if (life.wants.ignored()) self.mood.apply({ happy: -0.12, excited: 0, close: -0.05, confident: -0.05, why: 'they let what you want pass' });
+    return quiet() && life.wants.due();
+  });
+  handle(channels.pursue, async (): Promise<VoiceTurn> => {
+    const wish = quiet() && life.wants.due() ? life.wants.attempt() : undefined;
+    if (!wish) return { transcript: '', said: '' };
+    if (debug) console.log(`[vontade] ${wish.way}: ${wish.say || wish.picture}`);
+    return { transcript: '', said: wish.say, glimpse: wish.picture, waiting: true };
   });
   // While apart, how much it misses the owner, for the body to show.
   const sendLonging = () => { send(channels.longing, life.longing()); };
@@ -423,7 +446,8 @@ void app.whenReady().then(() => {
     event.preventDefault();
     void life.flush(10_000).finally(() => {
       kept = true;
-      app.quit();
+      // With nothing to sum up this comes within the quit just prevented, which would swallow it.
+      setImmediate(() => app.quit());
     });
   });
 });

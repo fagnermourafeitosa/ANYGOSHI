@@ -35,6 +35,7 @@ function message(text: string): string {
 
 export const timer: AddonModule = {
   name: 'timer',
+  can: 'Lets the owner know when a time has passed, with a message; one timer at a time. Wording: "me avisa em <duration> para <message>", "para o timer", "reinicia o timer".',
   create(host: AddonHost): Addon {
     let running: (TimerState & { handle: ReturnType<typeof setTimeout> }) | undefined;
     let last: Omit<TimerState, 'endsAt'> | undefined;
@@ -63,19 +64,21 @@ export const timer: AddonModule = {
     return {
       hear(words: Words): Heard | undefined {
         const { plain, text } = words;
-        if (stops.test(plain)) return { say: stop() ? 'Cancelado.' : 'Não tem nada marcado.' };
+        const found = duration(plain);
+        // With a time in it, "para" is what the timer is for, not stopping it.
+        if (stops.test(plain) && !found) return stop() ? { say: 'Cancelado.' } : { say: 'Não tem nada marcado.', missed: true };
         if (restarts.test(plain)) {
-          if (!last) return { say: 'Não tem timer pra reiniciar.' };
+          if (!last) return { say: 'Não tem timer pra reiniciar.', missed: true };
           start(last.totalMs, last.message);
           return { say: `Timer reiniciado: ${sayDuration(last.totalMs)}.` };
         }
         if (!asks.test(plain) && !named.test(plain)) return undefined;
-        const found = duration(plain);
         if (!found || found.ms < 1_000) return undefined;
         const text_ = message(text);
         start(found.ms, text_);
         return { say: `Combinado, te aviso em ${sayDuration(found.ms)}.` };
       },
+      note: () => running && `[timer running: rings in ${sayDuration(Math.max(1_000, running.endsAt - Date.now()))}${running.message ? `, for "${running.message}"` : ''}]`,
       state(): TimerState | undefined {
         return running && { endsAt: running.endsAt, totalMs: running.totalMs, message: running.message };
       },

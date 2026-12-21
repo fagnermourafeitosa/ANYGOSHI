@@ -26,7 +26,7 @@ O que acontece entre uma fala e outra é parte da conversa. O Anygoshi guarda le
 Abra **⌘,** ou passe o mouse sobre o aparelho e clique em **•••**. Role o painel para ver todas as opções.
 
 - **Só recursos locais** mantém o corpo, relógio, timer, pomodoro e galeria. Usa Kokoro ou a voz do Mac e bloqueia novas chamadas ao Claude e buscas de imagem. Os modelos precisam estar instalados para uso sem rede.
-- **Câmera** fica desligada quase sempre. Ela liga quando ele abre, até saber quem está ali (no máximo meio minuto), e depois só se você pedir: "olha pra mim", "está me vendo?", "liga a câmera" ou uma foto. Só funciona com a janela do Anygoshi ativa e visível. Trocar de aplicativo, ocultar ou minimizar a janela encerra a captura, inclusive durante uma foto. Ao voltar, ela só religa se ele ainda não tinha visto quem estava ali. A saudação é local e dispensa foto. Só o pedido de foto envia uma imagem ao Claude. Para reconhecer você, um recorte do rosto é comparado no próprio Mac e descartado.
+- **Câmera** fica ligada enquanto a janela do Anygoshi está ativa e visível; o botão do painel desliga. "Olha pra mim" ou "está me vendo?" faz ele conferir de novo quem está ali e cumprimentar. Trocar de aplicativo, ocultar ou minimizar a janela encerra a captura, inclusive durante uma foto. Ao voltar, ela religa. A saudação é local e dispensa foto. Só o pedido de foto envia uma imagem ao Claude. Para reconhecer você, um recorte do rosto é comparado no próprio Mac e descartado.
 - **Esquecer meu rosto** apaga o nome e a assinatura do rosto do dono. Ele pergunta de novo quem você é na próxima abertura. O nome que virou fato fica na lista de Memória, onde você também pode apagá-lo.
 - **Voz e transcrição** permitem escolher Alex, Dora ou Santa do Kokoro, Pocket TTS ou Luciana. Para transcrever, escolha Whisper local (o padrão) ou o Mac.
 - **Memória** permite corrigir ou esquecer um fato. A alteração vale imediatamente: a conversa continua, e na próxima fala ele fica sabendo do que mudou. Resumos antigos e falas ainda pendentes de resumo continuam no banco.
@@ -61,7 +61,7 @@ Para instalar as **vozes brasileiras do Kokoro**, use `brew install espeak-ng` e
 
 Para usar o **Whisper**, instale o CMake e rode `bash scripts/whisper.sh`. O script compila o whisper.cpp com a GPU (Metal) e baixa o modelo large-v3-turbo quantizado, de cerca de 550 MiB, que entende bem português e nomes técnicos. No M1 Pro, uma fala de 5 segundos leva cerca de 1,5 segundo. O Whisper é o padrão; sem ele, ou se falhar, o Mac transcreve.
 
-Para conferir a lógica local após o build, rode `node scripts/check-local.mjs` e `node scripts/check-owner.mjs` (apresentação e reconhecimento do dono). Para comparar o reconhecimento das mesmas frases sintetizadas em português, use `node scripts/check-voice.mjs`. Ambos dispensam chave e usam dados de teste.
+Para conferir a lógica local após o build, rode `node scripts/check-local.mjs`, `node scripts/check-addons.mjs` (comandos), `node scripts/check-wants.mjs` (vontades), `node scripts/check-camera.mjs` (câmera) e `node scripts/check-owner.mjs` (apresentação e reconhecimento do dono). Para comparar o reconhecimento das mesmas frases sintetizadas em português, use `node scripts/check-voice.mjs`. Ambos dispensam chave e usam dados de teste.
 
 Variáveis de ambiente opcionais:
 
@@ -125,7 +125,7 @@ Ele reage antes de qualquer resposta, no próprio Mac, sem chamar o Claude:
 - **Reencontro:** quando você volta depois de um tempo longe, ele se acende e fala primeiro. Se ficou horas sozinho e está magoado, vem com uma birra.
 - **O que ele sentiu:** a mudança de humor chega antes da fala, e o corpo mostra na hora: um salto com faíscas quando fica mais feliz, murcha quando fica triste, treme de animação, solta o ar quando se acalma, se aconchega, se recolhe, se estica de orgulho ou se encolhe de vergonha.
 - **Na conversa:** se anima quando você fala depois de um silêncio longo, mostra impaciência quando a resposta demora, solta uma luz que varre em volta enquanto busca na web, inclina a cabeça quando não entendeu, desaba quando algo falha e engole seco quando é interrompido.
-- **Você na câmera (enquanto ela está ligada):** recua de olhos arregalados se você chega perto demais, acompanha até a borda quando você sai e desvia o olhar se é encarado por muito tempo. Diante de um rosto que não conhece, recua e olha de lado; se abre e não vê ninguém, procura em volta.
+- **Você na câmera:** recua de olhos arregalados se você chega perto demais, acompanha até a borda quando você sai e desvia o olhar se é encarado por muito tempo. Diante de um rosto que não conhece, recua e olha de lado; se abre e não vê ninguém, procura em volta.
 - **O relógio:** se espreguiça na primeira vez que você aparece de manhã, dá um pulinho na hora cheia, baixa a luz quando a noite começa e boceja de madrugada.
 
 O gatilho nunca escolhe o movimento: ele diz o que aconteceu, e o humor define com que força a reação vem. Repetida em pouco tempo, a mesma reação enfraquece.
@@ -157,7 +157,7 @@ A troca não tem corte. Para virar outra coisa, ele fecha os olhos, e cada part�
 security add-generic-password -U -s anygoshi -a tavily -w
 ```
 
-Com a ativação por palavra em branco, o microfone desliga após 10 segundos de silêncio (1 minuto, se ele perguntou quem você é) e pode reabrir num reencontro. Se você silenciar pelo botão, ele permanece desligado até você religar.
+Com a ativação por palavra em branco, o microfone desliga após 10 segundos de silêncio (1 minuto, se ele perguntou quem você é ou foi atrás de algo que quer) e pode reabrir num reencontro. Se você silenciar pelo botão, ele permanece desligado até você religar.
 
 Avisos (câmera bloqueada, sem conexão com o Claude, conversa nova) são falados numa frase fixa, sem chamar o Claude.
 
@@ -184,6 +184,31 @@ Depois disso, cada abertura é diferente:
 
 Só você conta para a saudade e o reencontro. Ele também guarda desde quando conhece seu rosto e em quantos dias já te viu, e leva isso para a conversa. Tudo isso roda no Mac, sem chamar o Claude. O reconhecimento não serve como senha: uma foto sua pode enganá-lo.
 
+### O que ele quer
+
+Quando você conta algo da sua vida, ele pode sair da conversa querendo uma coisa: saber como terminou, testar um palpite, fazer algo com você. É uma vontade por vez, e ela dura até 5 dias. Se você ignora, ele insiste de outro jeito:
+
+| Tentativa | O que faz | Espera antes da próxima |
+| --- | --- | --- |
+| 1 | pergunta | 3 h |
+| 2 | dá um palpite, sem perguntar | 18 h |
+| 3 | vira uma imagem do assunto e olha para você, sem falar | não tenta mais por conta própria |
+| Carona | volta ao assunto quando você fala de algo próximo | 18 h |
+
+A primeira tentativa pode vir logo depois do cumprimento, quando ele te reencontra. Fora isso, ele espera uma hora depois da conversa e só tenta com o seu rosto à vista, 3 minutos de silêncio e fora do pomodoro. Com o microfone desligado no botão, ou sem reconhecer seu rosto, resta a carona.
+
+"Depois eu conto" adia para outro dia. "Não quero falar disso" encerra, e ele guarda que não deve insistir. No fim, realizada ou não, a vontade vira uma lembrança comum. Dores, doença, aperto de dinheiro e brigas não viram vontade.
+
+### O que ele sabe fazer
+
+Não precisa decorar comandos. Pergunte "o que você pode fazer?", "como eu guardo uma foto?" ou "você consegue…?", e ele responde com o que existe de verdade e com as palavras para pedir. Cada addon descreve o que faz (`can`, em `src/addons/`), e é dessa lista que o Claude responde.
+
+**Quando a transcrição erra.** O Mac tenta entender o pedido primeiro, de graça. Se não reconhece, a frase vai para o Claude como uma conversa comum. Ele compara o som do que chegou com o que sabe fazer e com os nomes da galeria, e devolve o comando corrigido na própria resposta, sem outra chamada. O Mac então executa. Se duas leituras são possíveis, ele pergunta qual. Durante o foco do pomodoro e com "Só recursos locais", só vale o que o Mac entende.
+
+### Hora e data
+
+"Que horas são?" e "que dia é hoje?" são respondidos na hora pelo relógio do Mac, sem o Claude.
+
 ### Timer
 
 <img src="docs/images/timer.png" width="240" alt="Timer: tempo restante e o recado embaixo do bichinho">
@@ -206,7 +231,7 @@ Durante o foco ele não responde a nada e não chama o Claude; só ouve comandos
 
 <img src="docs/images/photo.png" width="260" alt="Foto do dono tirada pela câmera, formada em partículas">
 
-"Tira uma foto minha" (ou selfie, retrato, fotografa) tira uma foto pela câmera. O Claude vê a foto com o que você disse e responde, com uma piada leve quando cabe. A foto aparece em partículas enquanto ele fala, recortada na cabeça e nos ombros e com o contraste tirado do rosto, para os traços aparecerem. Ela também vai para a galeria. A foto não fica no histórico da conversa, só o que ele disse sobre ela.
+"Tira uma foto minha" (ou "faz uma selfie", "bate um retrato", "me fotografa") tira uma foto pela câmera. O Claude vê a foto com o que você disse e responde, com uma piada leve quando cabe. A foto aparece em partículas enquanto ele fala, recortada na cabeça e nos ombros e com o contraste tirado do rosto, para os traços aparecerem. Ela também vai para a galeria. A foto não fica no histórico da conversa, só o que ele disse sobre ela.
 
 ### Galeria
 
@@ -215,7 +240,7 @@ Durante o foco ele não responde a nada e não chama o Claude; só ouve comandos
 Fotos guardadas por nome, já recortadas, para aparecerem na hora. Tudo local, sem o Claude.
 - **Guardar:** cole uma imagem (⌘V). Ele mostra e pergunta "Quem é?". A próxima fala é o nome ("é a Marta"). "Ninguém" ou "esquece" desistem. Perguntas e outros comandos não viram nome, e a imagem espera o nome por 3 minutos.
 - **Mostrar:** "mostra foto da Marta", "mostra imagem de Marta" ou só "mostra a Marta". "Mostra minha foto" traz a sua.
-- **Nome que não tem:** um nome com maiúscula que não está guardado ("mostra a Carla") é respondido ali mesmo. Um pedido de coisa ("mostra um gato") vai para o Claude, que busca a imagem.
+- **Nome que não tem:** um nome com maiúscula que não está guardado ("mostra a Carla") é respondido ali mesmo. Se for parecido com um nome guardado, ele mostra esse e diz o nome ("Achei: Marta"). Um pedido de coisa ("mostra um gato") vai para o Claude, que busca a imagem.
 - **Listar:** "quem você conhece?" ou "de quem você tem foto?".
 
 Nomes curtos precisam bater exato; nomes longos aceitam um pequeno erro de transcrição.
@@ -319,7 +344,7 @@ A camada de entrada traduz eventos do desktop em métodos de ativação, toque e
 main (src/main.ts)
  ├─ reply.ts               conversa com o Claude
  ├─ memory/                memória longa (SQLite)
- ├─ company/               saudade e reencontro
+ ├─ company/               saudade, reencontro e vontades
  ├─ addons/                timer, pomodoro, galeria, agenda, foto
  ├─ tts.ts                 Pocket TTS local
  ├─ segment-worker.ts      U²-Net via onnxruntime-node, fora da thread principal
@@ -346,7 +371,7 @@ Um turno de conversa:
 1. O renderer guarda um breve trecho antes da voz e envia um WAV mono de 16 kHz após a pausa.
 2. O Silero VAD verifica se há fala. O Mac transcreve com SpeechAnalyzer em pt-BR ou com Whisper, conforme os ajustes. A palavra de ativação, se definida, é verificada aqui.
 3. Os addons ouvem primeiro (`src/addons/`). Se um deles entende, ele responde localmente e o turno acaba ali.
-4. Senão, o main pede a resposta ao Claude (`src/reply.ts`) com saída estruturada: a fala, a mudança de humor, e uma partitura de momentos presos às palavras, cada um com postura, olhar, forma (corpo, emoji ou imagem) e animações. Também vêm os campos dos addons (a agenda) e o que guardar na memória.
+4. Senão, o main pede a resposta ao Claude (`src/reply.ts`) com saída estruturada: a fala, a mudança de humor, e uma partitura de momentos presos às palavras, cada um com postura, olhar, forma (corpo, emoji ou imagem) e animações. Também vêm os campos dos addons (a agenda), o que guardar na memória e, quando a transcrição errou um pedido, o comando corrigido.
 5. A síntese local pode começar quando o primeiro trecho da fala chega. O Kokoro usa o eSpeak NG para converter texto em fonemas e o ONNX Runtime para gerar a voz. O Pocket TTS roda em 127.0.0.1. A voz Luciana do Mac serve de alternativa.
 6. A reprodução ajusta o ritmo ao humor. O volume move o corpo e as pausas do áudio ajudam a estimar quando apresentar cada gesto.
 
@@ -373,7 +398,9 @@ Um SQLite em `~/Library/Application Support/anygoshi/memory.sqlite` (`src/memory
 
 ### Companhia, por dentro
 
-A câmera só procura rostos (o detector do macOS, a poucos quadros por segundo; no tablet, cujo navegador não tem detector, uma cópia de até 320 px vai pelo cabo e o Mac procura com o [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), MIT, 230 KB, em `vendor/yunet/`); nenhuma imagem é guardada nem vai para o Claude, a não ser as fotos descritas acima. Para saber se é o dono, um recorte de 112 px, alinhado pelos olhos e pela boca, vira 128 números no [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0, 38,7 MB, baixado no primeiro build para `vendor/sface/`). O SQLite guarda só esses números do dono, nunca a foto, e nada de outras pessoas. A média de algumas comparações decide: a partir de 0,40 é o dono, abaixo de 0,28, sem nenhuma comparação acima de 0,40, é outra pessoa (virado de lado, o próprio dono pontua baixo), e no meio ele não afirma nada (`src/company/who.ts`). Com `DEBUG=1`, o terminal mostra cada semelhança, para calibrar. Um rosto com pelo menos 12% da largura do quadro conta como presença depois de 1,2 s, e com a câmera desligada quem estava ali é considerado presente. A saudade cresce com o tempo longe e com quão próximos vocês estão (`src/company/`), e o corpo mostra isso. Voltar depois de 30 min é um reencontro.
+A câmera só procura rostos (o detector do macOS, a poucos quadros por segundo; no tablet, cujo navegador não tem detector, uma cópia de até 320 px vai pelo cabo e o Mac procura com o [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), MIT, 230 KB, em `vendor/yunet/`); nenhuma imagem é guardada nem vai para o Claude, a não ser as fotos descritas acima. Para saber se é o dono, um recorte de 112 px, alinhado pelos olhos e pela boca, vira 128 números no [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0, 38,7 MB, baixado no primeiro build para `vendor/sface/`). O SQLite guarda só esses números do dono, nunca a foto, e nada de outras pessoas. A média de algumas comparações decide: a partir de 0,40 é o dono, abaixo de 0,28, sem nenhuma comparação acima de 0,40, é outra pessoa (virado de lado, o próprio dono pontua baixo), e no meio ele não afirma nada (`src/company/who.ts`). Com `DEBUG=1`, o terminal mostra cada semelhança, para calibrar. Um rosto com pelo menos 12% da largura do quadro conta como presença depois de 1,2 s. A saudade cresce com o tempo longe e com quão próximos vocês estão (`src/company/`), e o corpo mostra isso. Voltar depois de 30 min é um reencontro.
+
+**A vontade** (`src/company/wants.ts`) nasce no resumo da conversa, já com a pergunta, o palpite, a imagem e as palavras que chegam perto dela. Por isso não custa chamada extra, e as tentativas não mudam conforme a reação à anterior. O Mac decide a hora. A resposta do Claude diz, em `remember`, se ela foi satisfeita (`got:`), adiada (`later:`) ou encerrada (`stop:`). O registro fica separado dos fatos (`company:want`), e o resumo recebe as últimas 12 para não repetir. A conversa agora se encerra sozinha após 30 min de silêncio, para a vontade estar pronta no reencontro.
 
 ### Addons, por dentro
 

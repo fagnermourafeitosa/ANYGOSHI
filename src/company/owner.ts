@@ -281,6 +281,11 @@ export function createOwner(store: OwnerStore) {
       return sight === 'stranger';
     },
 
+    /** The owner's own face is in view. */
+    get withOwner(): boolean {
+      return sight === 'owner';
+    },
+
     /** Who is there, for Claude: the owner once, someone else on every turn. */
     note(): string | undefined {
       const kept = owner();

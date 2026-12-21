@@ -64,16 +64,21 @@ export function distance(a: string, b: string): number {
 
 /**
  * Whether `word` is in the words, allowing for how the transcriber mishears
- * a long word: a letter or two off, or split in two.
+ * a long word: a letter or two off, or split in two or three.
  */
 export function hasWord(plain: string, word: string, slack = 2): boolean {
   const list = plain.split(' ');
   for (let i = 0; i < list.length; i++) {
-    for (const candidate of [list[i], list[i] + (list[i + 1] ?? '')]) {
+    for (const candidate of [list[i], list.slice(i, i + 2).join(''), list.slice(i, i + 3).join('')]) {
       if (Math.abs(candidate.length - word.length) <= slack && distance(candidate, word) <= slack) return true;
     }
   }
   return false;
+}
+
+/** Whether the words ask about something instead of asking for it; Claude answers those, or does it if that was meant. */
+export function asksAbout(plain: string): boolean {
+  return /\b(?:o que|pra que|para que|quanto tempo|serve|funciona|como (?:eu|que|se|faz\w*|faco|us\w*|abr\w*|tir\w*)|(?:voce|vc|tu) (?:consegue|sabe|pode))\b/.test(plain);
 }
 
 const unitMs: [RegExp, number][] = [

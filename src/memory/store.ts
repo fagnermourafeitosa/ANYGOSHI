@@ -126,6 +126,12 @@ export function openMemory(file: string) {
       db.prepare('delete from turns where episode = ?').run(episode);
     },
 
+    /** Keeps a memory of its own, not of a conversation: it has no end. */
+    keepMoment(text: string, at = Date.now()): void {
+      const id = this.openEpisode(at);
+      this.sumUp(id, text, '', 4);
+    },
+
     dropEpisode(episode: number): void {
       db.prepare('delete from turns where episode = ?').run(episode);
       db.prepare('delete from episodes where id = ?').run(episode);
@@ -164,7 +170,7 @@ export function openMemory(file: string) {
 
     /** How many conversations, and when the first one was. */
     history(): { count: number; first?: number; last?: number } {
-      const row = db.prepare('select count(*) as count, min(started) as first, max(ended) as last from episodes where summed = 1').get() as { count: number; first: number | null; last: number | null };
+      const row = db.prepare('select count(*) as count, min(started) as first, max(ended) as last from episodes where summed = 1 and ended is not null').get() as { count: number; first: number | null; last: number | null };
       return { count: row.count, first: row.first ?? undefined, last: row.last ?? undefined };
     },
 

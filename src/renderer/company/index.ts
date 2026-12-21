@@ -2,8 +2,9 @@
 // is in view; the main process keeps how long they were apart and decides when
 // seeing them is a reunion. When it opens, Anygoshi asks who the owner is if it
 // does not know, and otherwise greets the owner, a stranger or an empty room
-// each in its own way. The camera is on only for that, and again when the owner
-// asks to be looked at. While apart, the body shows that it misses them.
+// each in its own way, and again when the owner asks to be looked at. With the
+// owner there in silence, it may go after something it wants from them. While
+// apart, the body shows that it misses them.
 import type { Arrival, KnownOwner, Who } from '../../company/who';
 import { setRecognizing } from '../camera';
 import type { Display } from '../display';
@@ -16,8 +17,6 @@ const speakAfterMs = 700;
 const askAfterMs = 2_500;
 // A greeting that found no free moment for this long is no longer one.
 const giveUpAfterMs = 20_000;
-// Once it knows who is there, it still meets their eyes for a moment.
-const restAfterMs = 3_000;
 
 export interface Company {
   /** One camera sample: whether a face is in view, and whose. */
@@ -28,14 +27,8 @@ export interface Company {
   lookAgain(): void;
 }
 
-/** The camera, turned on to see who is there and off once that is known. */
-export interface Gaze {
-  look(): void;
-  rest(afterMs?: number): void;
-}
-
 // A greeting uses local speech only.
-export function bindCompany(display: Display, known: KnownOwner, speakFirst: (arrival: Arrival) => boolean, gaze: Gaze): Company {
+export function bindCompany(display: Display, known: KnownOwner, speakFirst: (arrival: Arrival) => boolean, pursue: () => void): Company {
   window.anygoshi.onLonging(level => display.setLonging(level));
   const opening = new Opening(known);
   // When each greeting was first due; the body answers only then.
@@ -54,10 +47,7 @@ export function bindCompany(display: Display, known: KnownOwner, speakFirst: (ar
       return;
     }
     if (now - due < speakAfterMs) return;
-    if (speakFirst(arrival) || now - due > giveUpAfterMs) {
-      opening.done(arrival);
-      gaze.rest(restAfterMs);
-    }
+    if (speakFirst(arrival) || now - due > giveUpAfterMs) opening.done(arrival);
   }
 
   async function welcome(): Promise<void> {
@@ -69,6 +59,7 @@ export function bindCompany(display: Display, known: KnownOwner, speakFirst: (ar
   async function here(arrived: boolean): Promise<void> {
     if (!opening.greetedOwner && !opening.mustAsk) return;
     const reunion = await window.anygoshi.ownerHere();
+    if (!arrived && !reunion && !opening.mustAsk && await window.anygoshi.wantsNow()) return pursue();
     if (!arrived || !reunion || opening.mustAsk || display.focused) return;
     display.meetOwner(reunion.longing);
     setTimeout(() => speakFirst(recognizes ? 'owner' : 'someone'), speakAfterMs);
@@ -84,10 +75,8 @@ export function bindCompany(display: Display, known: KnownOwner, speakFirst: (ar
   let asked = false;
   const asking = setInterval(() => {
     if (opening.mustAsk && !asked) asked = speakFirst('introduce');
-    if (asked) gaze.rest(restAfterMs);
     if (asked || !opening.mustAsk) clearInterval(asking);
   }, askAfterMs);
-  gaze.look();
 
   return {
     sample(face, who) {
@@ -98,10 +87,7 @@ export function bindCompany(display: Display, known: KnownOwner, speakFirst: (ar
     },
     setKnown(next) {
       // Just introduced, they need no greeting.
-      if (next.face && !recognizes) {
-        opening.done('owner');
-        gaze.rest();
-      }
+      if (next.face && !recognizes) opening.done('owner');
       recognizes = next.face && next.available;
       opening.setKnown(next);
       setRecognizing(recognizes);
@@ -109,7 +95,6 @@ export function bindCompany(display: Display, known: KnownOwner, speakFirst: (ar
     lookAgain() {
       opening.restart();
       dueAt.clear();
-      gaze.look();
     },
   };
 }
