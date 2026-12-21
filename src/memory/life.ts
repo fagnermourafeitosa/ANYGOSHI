@@ -155,6 +155,30 @@ export function createLife(file: string, log: (line: string) => void) {
       } else throw Error('Texto inválido.');
     },
 
+    /** A misheard name as memory already spells it, when one letter tells them apart. */
+    spellName(name: string): string {
+      const known = new Map<string, number>();
+      for (const { text } of memory.facts()) {
+        // The line below may itself hold the misheard name.
+        if (/^The owner's name is [^.]+\.$/.test(text)) continue;
+        for (const [word] of text.matchAll(/\p{Lu}\p{L}+/gu)) known.set(word, (known.get(word) ?? 0) + 1);
+      }
+      return name.split(' ').map(part => {
+        if (part.length < 4 || known.has(part)) return part;
+        const near = [...known].filter(([word]) => word.length === part.length
+          && [...word.toLowerCase()].filter((letter, i) => letter !== part.toLowerCase()[i]).length === 1);
+        return near.sort((a, b) => b[1] - a[1])[0]?.[0] ?? part;
+      }).join(' ');
+    },
+
+    /** Keeps the owner's name as a fact, in place of the one before. */
+    keepName(name: string, before?: string): void {
+      const line = (who: string) => `The owner's name is ${who}.`;
+      const old = before && memory.facts('owner').find(fact => fact.text === line(before));
+      if (old) memory.updateFact(old.id, line(name));
+      else if (!memory.facts('owner').some(fact => fact.text === line(name))) memory.addFact('owner', line(name));
+    },
+
     /** A small value kept across runs (for the addons). */
     value: (key: string) => memory.value(key),
     setValue: (key: string, value: unknown) => memory.setValue(key, value),

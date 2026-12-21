@@ -24,7 +24,9 @@ src/
   voice.ts           tipos compartilhados do turno (resposta, momentos, posturas)
   mood.ts            humor: dimensões, decaimento, humor de repouso
   memory/            memória longa em SQLite: store, resumo, lembrança, vida
-  company/           saudade e reencontro (lado do main)
+  company/           saudade, reencontro e quem é o dono (lado do main)
+  face.ts            assinatura de um rosto (SFace), no Mac
+  face-finder.ts     acha rostos (YuNet) para um corpo cujo navegador não acha, como o tablet
   addons/            habilidades pedidas pelo dono, uma pasta cada
   tts.ts             voz local (Pocket TTS), com o say do macOS de reserva
   native-voice.ts    transcrição pelo helper Swift (native/voice.swift)
@@ -39,7 +41,7 @@ src/
     voice-control.ts microfone, turnos, fala, avisos
     camera.ts        rosto (posição) e fotos; photo-framing.ts prepara a foto
     animation-*.ts   worker que roda as animações escritas pelo Claude, e a mola das junções
-    company/         dono à vista, reencontro no corpo
+    company/         quem está à vista, como ele recebe ao abrir, reencontro no corpo
     idle/            o que ele faz sozinho
     reactions/       reações ao que acontece (conversa, humor, presença, relógio), escolhidas pelo humor
     addons/          o lado de tela dos addons (anel do pomodoro, galeria)
@@ -97,6 +99,7 @@ A exceção são os comandos locais: neles, as palavras que disparam o comando s
 - O que não precisa de entendimento roda no Mac, de graça: transcrição, voz, comandos de addon, reflexos, avisos.
 - Comandos são determinísticos: um addon entende as palavras e responde com uma frase fixa. Só vai para o Claude o que exige entendimento.
 - O modelo é o Haiku 5.5. Nada de chamada extra ao Claude quando a resposta normal pode carregar o dado (um campo a mais no schema).
+- A câmera só liga ao abrir, até ele saber quem está ali, ou quando o dono pede. Nada a mantém ligada.
 - Foto vai para o Claude uma vez e sai do histórico. O microfone fecha sozinho no silêncio.
 - Antes de algo que gasta, pense no custo por fala e diga.
 
@@ -114,6 +117,7 @@ Cada funcionalidade é um módulo com um contrato pequeno. Addons não se conhec
 
 - A chave da API fica no Keychain (`security add-generic-password -U -s anygoshi -a anthropic -w`). Nunca em arquivo, log ou commit.
 - Memória, fotos e galeria nunca são versionadas.
+- Do rosto do dono só fica a assinatura numérica, no SQLite. O rosto de outras pessoas é comparado e descartado.
 - Nas instruções ao Claude, ninguém é "he" ou "she" sem ter dito: use o nome, "the owner" ou "they".
 - Testes que chamam a API usam nomes fictícios, nunca os do dono.
 - Teste de agenda não escreve no Calendário real.

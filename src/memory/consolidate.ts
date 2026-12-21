@@ -24,6 +24,8 @@ summary: what happened in this conversation, in two to five sentences: what the 
 feeling: how the conversation left you, in a few words.
 importance: 1 to 10. Small talk is 1 to 3; something about the owner's life, a strong moment between you, or a request to remember something is 6 or more.
 
+A line marked as said by someone who is not the owner came from another person. Sum it up as such, and never keep it as a fact about the owner.
+
 Facts are short sentences, one idea each, always in mind in every later conversation, so keep only what lasts:
 - owner: about the owner: their life, people, work, tastes, routines, plans.
 - bond: about the two of you: running jokes, games, names you call each other, promises, how they treat you and how that feels.

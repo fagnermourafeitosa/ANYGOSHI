@@ -17,10 +17,14 @@ import { stopVoice, synthesize, warmUpVoice } from './tts';
 import { createPrefetch } from './prefetch';
 import { inputSize } from './segmentation';
 import type { VoiceTurn } from './voice';
-import { describeMood, moodNames } from './mood';
+import { describeMood, type MoodChange, moodNames } from './mood';
 import { createLife, type Life } from './memory/life';
 import { createAddons } from './addons';
 import { serveRemote } from './remote';
+import { createFaceReader } from './face';
+import { createFaceFinder } from './face-finder';
+import { asksToLook, createOwner, type Owner } from './company/owner';
+import { type Arrival, arrivals, sights } from './company/who';
 
 const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
@@ -36,6 +40,8 @@ const debugZoom = 5;
 // Chromium's FaceDetector (backed by macOS Vision) lets the being look at the person.
 app.commandLine.appendSwitch('enable-blink-features', 'FaceDetector');
 
+const faces = createFaceReader(join(app.getAppPath(), 'vendor', 'sface', 'sface.onnx'));
+const finder = createFaceFinder(join(app.getAppPath(), 'vendor', 'yunet', 'yunet.onnx'));
 const segment = createSegmenter(join(app.getAppPath(), 'assets', 'models', 'u2netp.onnx'));
 
 async function readPortraitFrame(id: unknown): Promise<Buffer | undefined> {
@@ -103,8 +109,20 @@ function openDisplay(life: Life): void {
   const self = createSelf();
   life.attach(self.mood);
   // Normal mode remembers: the long memory comes into each conversation.
-  const conversation = createConversation(self, undefined, life.remembering);
-  life.onEnd(() => conversation.reset());
+  const owner = createOwner({
+    load: () => life.value('company:owner'),
+    save: (value: Owner | null) => life.setValue('company:owner', value),
+    keepName: (name, before) => life.keepName(name, before),
+    spellName: name => life.spellName(name),
+  });
+  const conversation = createConversation(self, undefined, {
+    ...life.remembering,
+    news: () => [owner.note(), life.remembering.news()].filter(Boolean).join('\n') || undefined,
+  });
+  life.onEnd(() => {
+    conversation.reset();
+    owner.startOver();
+  });
   // When a spec handed to Claude Code is done, Anygoshi is told and tells the owner.
   const jobs = createDevJobs(app.getAppPath(), result => {
     if (debug) console.log(`[dev] ${result.ok ? 'implementado' : 'falhou'} ${result.spec} → ${result.branch} (${result.worktree})`);
@@ -150,16 +168,30 @@ function openDisplay(life: Life): void {
     prefetch.clear();
     const heard = Date.now();
     const raw = testQuestions.shift() ?? await transcribe(audio, voice.signal);
-    const transcript = afterWake(raw, meter.settings().wake);
+    // An answer to its own question needs no wake word.
+    const transcript = owner.asking ? afterWake(raw, '') : afterWake(raw, meter.settings().wake);
     if (transcript === undefined) return { transcript: '', said: '' };
     if (raw && !transcript) return { transcript, said: 'Estou ouvindo.' };
     const hearMs = Date.now() - heard;
     // Noise the transcriber made nothing of: no answer, not even a notice.
     if (!transcript) return { transcript, said: '', unheard: true };
     const doing = typeof before === 'string' && before ? before.slice(0, 200) : undefined;
-    if (dev !== true) life.heard();
-    // An addon may answer on its own, with no call to Claude.
-    const local = addons.hear(transcript);
+    if (dev !== true && !owner.withStranger) life.heard();
+    // An addon may answer on its own, with no call to Claude. While it wants to know
+    // who the person is, a name comes before the addons, and they before a bare word.
+    let local: ReturnType<typeof addons.hear>;
+    const introduced = addons.holding() ? undefined : owner.hear(transcript, () => Boolean(local = addons.hear(transcript)));
+    if (introduced) {
+      if (debug) console.log(`[dono] ouvi "${transcript}" → ${introduced.say}`);
+      return { transcript, said: introduced.say, meet: introduced.meet, timing: { hearMs, thinkMs: 0 } };
+    }
+    if (!local && !addons.holding() && asksToLook(transcript)) {
+      if (!meter.settings().camera) return { transcript, notice: 'A câmera está desligada nos ajustes.' };
+      const kept = owner.owner();
+      if (kept?.faces.length || !faces.available()) return { transcript, said: '', watch: true, timing: { hearMs, thinkMs: 0 } };
+      return { transcript, said: owner.greeting('introduce'), timing: { hearMs, thinkMs: 0 } };
+    }
+    local ??= addons.hear(transcript);
     if (local) {
       if (debug) console.log(`[addon] ouvi "${transcript}" → ${local.look ? '(foto)' : local.say || '(silêncio)'}`);
       if (local.look) {
@@ -208,7 +240,11 @@ function openDisplay(life: Life): void {
         send(channels.early, early);
       }, photo, text => prefetch.startSpeech(text), () => send(channels.searching));
       const thinkMs = Date.now() - started;
-      if (dev !== true) life.record(heardAs, reply);
+      // Someone else's words never become what it keeps about the owner.
+      if (dev !== true) {
+        if (owner.withStranger) life.record(`(said by someone who is not the owner) ${heardAs}`, { ...reply, remember: [] });
+        else life.record(heardAs, reply);
+      }
       void addons.act(reply.addons);
       // For tuning the prompt: ANYGOSHI_LOG_REPLIES=1 prints every reply with its time.
       if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: thinkMs, reply }, null, 1));
@@ -239,9 +275,50 @@ function openDisplay(life: Life): void {
     process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone'));
   handle(channels.camera, () =>
     cameraActive() && meter.settings().camera && (process.platform !== 'darwin' || systemPreferences.askForMediaAccess('camera')));
-  handle(channels.turn, (audio, dev, before) => converse(audio, dev, before));
-  handle(channels.greet, () => ({ transcript: '', said: addons.holding() ? '' :
-    (new Date().getHours() < 12 ? 'Bom dia! Que bom te ver.' : 'Oi! Que bom ter você por aqui.') }));
+  handle(channels.turn, async (audio, dev, before) => ({ ...await converse(audio, dev, before), waiting: owner.asking }));
+  // Seeing the owner warms its mood; a face it does not know makes it a little wary.
+  const stirred: Partial<Record<Arrival, MoodChange>> = {
+    owner: { happy: 0.3, excited: 0.15, close: 0.3, confident: 0, why: 'you saw your owner' },
+    stranger: { happy: 0, excited: 0.1, close: 0, confident: -0.25, why: 'you saw a face you do not know' },
+    nobody: { happy: -0.2, excited: 0, close: 0, confident: 0, why: 'you opened your eyes and nobody was there' },
+  };
+  // How much it missed the owner, until the greeting says it.
+  let missed = 0;
+  handle(channels.greet, (arrival): VoiceTurn => {
+    if (!arrivals.includes(arrival)) throw new Error('Chegada desconhecida.');
+    if (addons.holding()) return { transcript: '', said: '' };
+    const said = owner.greeting(arrival, missed);
+    if (debug) console.log(`[dono] ao abrir (${arrival}): ${said}`);
+    missed = 0;
+    const change = stirred[arrival as Arrival];
+    return { transcript: '', said, waiting: owner.asking, mood: change && self.mood.apply(change) };
+  });
+  const known = () => owner.known(faces.available());
+  handle(channels.knownOwner, known);
+  handle(channels.findFaces, (pixels, width) => finder.find(pixels, width));
+  handle(channels.identifyFace, async crop => {
+    const score = owner.score(await faces.read(crop));
+    // For calibrating the limits in company/who.ts with a real face and camera.
+    if (debug) console.log(`[dono] semelhança ${score?.toFixed(2) ?? '—'}`);
+    return score;
+  });
+  handle(channels.rememberFace, async crops => {
+    if (!Array.isArray(crops) || crops.length > 12) throw new Error('Rostos inválidos.');
+    const looks: number[][] = [];
+    if (faces.available()) for (const crop of crops) looks.push(await faces.read(crop));
+    const said = owner.remember(looks);
+    if (debug) console.log(`[dono] ${looks.length} olhares · ${owner.owner()?.faces.length ?? 0} rosto(s) guardado(s)`);
+    return { said, known: known() };
+  });
+  handle(channels.forgetOwner, () => {
+    owner.forget();
+    return known();
+  });
+  handle(channels.sight, sight => {
+    if (!sights.includes(sight)) throw new Error('Presença desconhecida.');
+    if (debug) console.log(`[dono] vejo: ${sight}`);
+    owner.see(sight);
+  });
   handle(channels.look, (photo, words) => look(photo, words));
   handle(channels.addonInput, (name, input) => { if (typeof name === 'string') addons.receive(name, input); });
   // The camera sees the owner: a reunion, after a real absence, lets Anygoshi speak first.
@@ -249,6 +326,7 @@ function openDisplay(life: Life): void {
     const reunion = life.seen();
     // Focusing, it does not speak first.
     if (addons.holding()) return undefined;
+    if (reunion) missed = reunion.longing;
     if (reunion && debug) console.log(`[companhia] reencontro · saudade ${reunion.longing.toFixed(2)}`);
     return reunion;
   });
@@ -276,7 +354,11 @@ function openDisplay(life: Life): void {
     if (debug) console.log(`[imagem] ${picture ? `de ${picture.source}` : 'nenhuma achada'}`);
     return picture;
   });
-  const preferences = () => ({ kokoro: hasKokoro(), whisper: whisperAvailable(), settings: meter.settings(), stats: meter.totals(), facts: life.facts() });
+  const ownerSummary = () => {
+    const kept = owner.owner();
+    return kept && { name: kept.name, since: kept.since, face: kept.faces.length > 0 };
+  };
+  const preferences = () => ({ owner: ownerSummary(), kokoro: hasKokoro(), whisper: whisperAvailable(), settings: meter.settings(), stats: meter.totals(), facts: life.facts() });
   const habits = () => readHabits(life.value('company:habits'));
   handle(channels.habits, habits);
   handle(channels.play, game => {
@@ -301,6 +383,7 @@ function openDisplay(life: Life): void {
   handle(channels.reset, () => {
     life.close();
     conversation.reset();
+    owner.startOver();
     devConversation.reset();
     self.mood.reset();
     return self.mood.baseline;

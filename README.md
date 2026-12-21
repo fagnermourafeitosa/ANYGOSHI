@@ -26,7 +26,8 @@ O que acontece entre uma fala e outra é parte da conversa. O Anygoshi guarda le
 Abra **⌘,** ou passe o mouse sobre o aparelho e clique em **•••**. Role o painel para ver todas as opções.
 
 - **Só recursos locais** mantém o corpo, relógio, timer, pomodoro e galeria. Usa Kokoro ou a voz do Mac e bloqueia novas chamadas ao Claude e buscas de imagem. Os modelos precisam estar instalados para uso sem rede.
-- **Câmera** só funciona com a janela do Anygoshi ativa e visível. Trocar de aplicativo, ocultar ou minimizar a janela encerra a captura, inclusive durante uma foto. Ao voltar, o acompanhamento recomeça se a câmera estiver habilitada. A saudação é local e dispensa foto. Só o pedido de foto envia uma imagem ao Claude.
+- **Câmera** fica desligada quase sempre. Ela liga quando ele abre, até saber quem está ali (no máximo meio minuto), e depois só se você pedir: "olha pra mim", "está me vendo?", "liga a câmera" ou uma foto. Só funciona com a janela do Anygoshi ativa e visível. Trocar de aplicativo, ocultar ou minimizar a janela encerra a captura, inclusive durante uma foto. Ao voltar, ela só religa se ele ainda não tinha visto quem estava ali. A saudação é local e dispensa foto. Só o pedido de foto envia uma imagem ao Claude. Para reconhecer você, um recorte do rosto é comparado no próprio Mac e descartado.
+- **Esquecer meu rosto** apaga o nome e a assinatura do rosto do dono. Ele pergunta de novo quem você é na próxima abertura. O nome que virou fato fica na lista de Memória, onde você também pode apagá-lo.
 - **Voz e transcrição** permitem escolher Alex, Dora ou Santa do Kokoro, Pocket TTS ou Luciana. Para transcrever, escolha Whisper local (o padrão) ou o Mac.
 - **Memória** permite corrigir ou esquecer um fato. A alteração vale imediatamente: a conversa continua, e na próxima fala ele fica sabendo do que mudou. Resumos antigos e falas ainda pendentes de resumo continuam no banco.
 
@@ -60,7 +61,7 @@ Para instalar as **vozes brasileiras do Kokoro**, use `brew install espeak-ng` e
 
 Para usar o **Whisper**, instale o CMake e rode `bash scripts/whisper.sh`. O script compila o whisper.cpp com a GPU (Metal) e baixa o modelo large-v3-turbo quantizado, de cerca de 550 MiB, que entende bem português e nomes técnicos. No M1 Pro, uma fala de 5 segundos leva cerca de 1,5 segundo. O Whisper é o padrão; sem ele, ou se falhar, o Mac transcreve.
 
-Para conferir a lógica local após o build, rode `node scripts/check-local.mjs`. Para comparar o reconhecimento das mesmas frases sintetizadas em português, use `node scripts/check-voice.mjs`. Ambos dispensam chave e usam dados de teste.
+Para conferir a lógica local após o build, rode `node scripts/check-local.mjs` e `node scripts/check-owner.mjs` (apresentação e reconhecimento do dono). Para comparar o reconhecimento das mesmas frases sintetizadas em português, use `node scripts/check-voice.mjs`. Ambos dispensam chave e usam dados de teste.
 
 Variáveis de ambiente opcionais:
 
@@ -108,7 +109,7 @@ Para encerrar, use Ctrl+C no terminal ou Sair no ícone do Dock.
 
 <img src="docs/images/being.png" width="240" alt="O bichinho parado: uma teia de partículas douradas com dois olhos">
 
-A forma de casa: uma teia de partículas com dois olhos. Ele pisca num ritmo calibrado, olha em volta, procura seu rosto pela câmera e faz contato visual. Parado, na maior parte do tempo não faz nada; de vez em quando faz algo sozinho, e se você o interrompe ele reage e conta ao Claude o que estava fazendo.
+A forma de casa: uma teia de partículas com dois olhos. Ele pisca num ritmo calibrado, olha em volta, procura seu rosto quando abre e faz contato visual. Parado, na maior parte do tempo não faz nada; de vez em quando faz algo sozinho, e se você o interrompe ele reage e conta ao Claude o que estava fazendo.
 
 Tem humor persistente: alegria, empolgação, proximidade e confiança. O Claude ajusta a cada fala e o app faz decair. O humor mexe nos reflexos (olhos, brilho, postura), não no que ele faz. Com o tempo, as conversas deslocam devagar o humor de repouso.
 
@@ -117,14 +118,14 @@ Tem humor persistente: alegria, empolgação, proximidade e confiança. O Claude
 Ele reage antes de qualquer resposta, no próprio Mac, sem chamar o Claude:
 - **Ouvindo:** quando você começa a falar ele se vira para você, se inclina, fica quieto e acena nas suas pausas. O corpo ondula com o volume da sua voz.
 - **Falando:** balança com as frases da própria voz; pulsos de luz correm pela teia a cada sílaba.
-- **Olhos:** piscam em intervalos irregulares, às vezes duas vezes seguidas, e também quando o olhar dá um salto grande. Seguem seu rosto pela câmera ou o cursor.
+- **Olhos:** piscam em intervalos irregulares, às vezes duas vezes seguidas, e também quando o olhar dá um salto grande. Seguem o cursor e, enquanto a câmera está ligada, o seu rosto, mesmo com alguém mais perto dela.
 - **Sozinho:** em silêncio, de tempos em tempos ele faz uma de 16 coisas: se ajeita numa pose nova, olha em volta, se espreguiça, suspira, cantarola balançando, devaneia, se sacode soltando faíscas, espia da borda, se arruma, anda de um lado para o outro, se estufa, se encolhe ou persegue uma luz em volta de si. Quase sempre não faz nada: um bicho que nunca para cansa. O humor escolhe o que é mais provável: murcha só quando está triste, se estufa quando está orgulhoso, persegue a luz só quando está feliz e animado.
 - **Sono:** depois de uns minutos de silêncio ele fica sonolento e cochila. Se você fala, ele acorda devagar, meio grogue.
 - **Interrompido:** se você fala no meio de algo que ele fazia sozinho, ele mostra uma pequena irritação, menor quanto mais próximo de você. A resposta pode comentar a ação interrompida. Os convites baseados nos hábitos ficam fora dessa descrição.
 - **Reencontro:** quando você volta depois de um tempo longe, ele se acende e fala primeiro. Se ficou horas sozinho e está magoado, vem com uma birra.
 - **O que ele sentiu:** a mudança de humor chega antes da fala, e o corpo mostra na hora: um salto com faíscas quando fica mais feliz, murcha quando fica triste, treme de animação, solta o ar quando se acalma, se aconchega, se recolhe, se estica de orgulho ou se encolhe de vergonha.
 - **Na conversa:** se anima quando você fala depois de um silêncio longo, mostra impaciência quando a resposta demora, solta uma luz que varre em volta enquanto busca na web, inclina a cabeça quando não entendeu, desaba quando algo falha e engole seco quando é interrompido.
-- **Você na câmera:** recua de olhos arregalados se você chega perto demais, acompanha até a borda quando você sai e desvia o olhar se é encarado por muito tempo.
+- **Você na câmera (enquanto ela está ligada):** recua de olhos arregalados se você chega perto demais, acompanha até a borda quando você sai e desvia o olhar se é encarado por muito tempo. Diante de um rosto que não conhece, recua e olha de lado; se abre e não vê ninguém, procura em volta.
 - **O relógio:** se espreguiça na primeira vez que você aparece de manhã, dá um pulinho na hora cheia, baixa a luz quando a noite começa e boceja de madrugada.
 
 O gatilho nunca escolhe o movimento: ele diz o que aconteceu, e o humor define com que força a reação vem. Repetida em pouco tempo, a mesma reação enfraquece.
@@ -156,7 +157,7 @@ A troca não tem corte. Para virar outra coisa, ele fecha os olhos, e cada part�
 security add-generic-password -U -s anygoshi -a tavily -w
 ```
 
-Com a ativação por palavra em branco, o microfone desliga após 10 segundos de silêncio e pode reabrir num reencontro. Se você silenciar pelo botão, ele permanece desligado até você religar.
+Com a ativação por palavra em branco, o microfone desliga após 10 segundos de silêncio (1 minuto, se ele perguntou quem você é) e pode reabrir num reencontro. Se você silenciar pelo botão, ele permanece desligado até você religar.
 
 Avisos (câmera bloqueada, sem conexão com o Claude, conversa nova) são falados numa frase fixa, sem chamar o Claude.
 
@@ -168,9 +169,20 @@ Ele lembra de você entre os dias. Guarda fatos curtos sobre você, sobre a rela
 
 ### Companhia
 
-Ele sente sua falta: a saudade cresce com o tempo longe e com quão próximos vocês estão, e o corpo mostra isso. Quando você volta depois de 30 min, ele se acende e fala primeiro.
+Ele sente sua falta: a saudade cresce com o tempo longe e com quão próximos vocês estão, e o corpo mostra isso. Quando ele te vê depois de 30 min longe, ao abrir ou quando você pede que ele olhe, ele se acende e fala primeiro.
 
-A primeira saudação usa uma frase local. A câmera detecta presença e posição, sem confirmar a identidade da pessoa.
+**Quem é você.** Se ainda não tem um dono registrado, ele pergunta seu nome ao abrir. Você responde ("Meu nome é…" ou só o nome), ele pede que você olhe para ele por alguns segundos e guarda seu nome e seu rosto. Se o nome que ele ouviu difere em uma letra de um que já está na memória, vale o da memória. Se ouviu errado, corrija logo em seguida com "Não, é…". Se não quiser responder, diga "depois". Sem câmera, ele guarda só o nome e tenta o rosto na próxima abertura.
+
+Depois disso, cada abertura é diferente:
+
+| Quem ele vê | O que faz |
+| --- | --- |
+| Você | se acende e cumprimenta pelo nome, com mais saudade quanto maior a ausência |
+| Outra pessoa | recua, estranha e pergunta quem é. O que ele sabe sobre você não deve ser contado, e a conversa não vira fato seu |
+| Ninguém, por 8 s | olha em volta e chama por você |
+| Um rosto que não dá para distinguir | pergunta se é você. "Sou eu" ensina mais um jeito de te ver, se o rosto for parecido |
+
+Só você conta para a saudade e o reencontro. Ele também guarda desde quando conhece seu rosto e em quantos dias já te viu, e leva isso para a conversa. Tudo isso roda no Mac, sem chamar o Claude. O reconhecimento não serve como senha: uma foto sua pode enganá-lo.
 
 ### Timer
 
@@ -227,6 +239,7 @@ Além do corpo, as partículas formam o relógio (Esc), um texto colado (⌘V), 
 | Espaço | interrompe a fala ou avança a expressão do retrato em silêncio |
 | ⌘, | abre ajustes, consumo e memória |
 | Esc | alterna entre o relógio e o bichinho |
+| Arrastar pela moldura ou pelo topo da tela | move a janela no Mac |
 | Clicar e arrastar | faz carinho no bichinho ou empurra partículas de uma imagem |
 | Botão do microfone | desliga e religa o microfone |
 | Botão ↺ | conversa nova; a memória longa fica |
@@ -360,7 +373,7 @@ Um SQLite em `~/Library/Application Support/anygoshi/memory.sqlite` (`src/memory
 
 ### Companhia, por dentro
 
-A câmera só procura rostos (o detector do macOS, a poucos quadros por segundo); nenhuma imagem sai dela, a não ser as fotos descritas acima. Um rosto com pelo menos 12% da largura do quadro conta como presença depois de 1,2 s, e você foi embora depois de 90 s sem rosto. A saudade cresce com o tempo longe e com quão próximos vocês estão (`src/company/`), e o corpo mostra isso. Voltar depois de 30 min é um reencontro.
+A câmera só procura rostos (o detector do macOS, a poucos quadros por segundo; no tablet, cujo navegador não tem detector, uma cópia de até 320 px vai pelo cabo e o Mac procura com o [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), MIT, 230 KB, em `vendor/yunet/`); nenhuma imagem é guardada nem vai para o Claude, a não ser as fotos descritas acima. Para saber se é o dono, um recorte de 112 px, alinhado pelos olhos e pela boca, vira 128 números no [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0, 38,7 MB, baixado no primeiro build para `vendor/sface/`). O SQLite guarda só esses números do dono, nunca a foto, e nada de outras pessoas. A média de algumas comparações decide: a partir de 0,40 é o dono, abaixo de 0,28, sem nenhuma comparação acima de 0,40, é outra pessoa (virado de lado, o próprio dono pontua baixo), e no meio ele não afirma nada (`src/company/who.ts`). Com `DEBUG=1`, o terminal mostra cada semelhança, para calibrar. Um rosto com pelo menos 12% da largura do quadro conta como presença depois de 1,2 s, e com a câmera desligada quem estava ali é considerado presente. A saudade cresce com o tempo longe e com quão próximos vocês estão (`src/company/`), e o corpo mostra isso. Voltar depois de 30 min é um reencontro.
 
 ### Addons, por dentro
 

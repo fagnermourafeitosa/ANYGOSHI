@@ -170,6 +170,12 @@ export interface VoiceTurn {
   said?: string;
   /** The owner asked Anygoshi to look: take a photo and send it with `look`. */
   look?: true;
+  /** The person said who they are: once the line is spoken, learn their face. */
+  meet?: boolean;
+  /** The owner asked to be looked at: see who is there and greet them. */
+  watch?: true;
+  /** It asked who they are and waits for the answer, so the microphone stays open longer. */
+  waiting?: boolean;
   /** A saved picture to turn into, answered locally. */
   form?: SavedForm;
   /** How long transcribing and replying took, in milliseconds. */

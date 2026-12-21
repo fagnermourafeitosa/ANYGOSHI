@@ -3,10 +3,8 @@
 // Framed close on the head and shoulders, with the light spread from the
 // face's own shades and the rest dimmed, the features show.
 
-declare class FaceDetector {
-  constructor(options?: { fastMode?: boolean; maxDetectedFaces?: number });
-  detect(image: CanvasImageSource): Promise<{ boundingBox: DOMRectReadOnly }[]>;
-}
+import type { FoundFace } from '../company/who';
+import { findFaces } from './find-faces';
 
 // The frame around the face, in face sizes: width, height, and how much above it.
 const frameWidth = 2.1;
@@ -18,9 +16,8 @@ const luma = (data: Uint8ClampedArray, i: number) => 0.2126 * data[i] + 0.7152 *
 
 /** The photo framed on the largest face, as a JPEG; undefined when no face is found. */
 export async function framePortrait(photo: HTMLCanvasElement): Promise<Blob | undefined> {
-  if (!('FaceDetector' in window)) return undefined;
-  const faces = await new FaceDetector({ maxDetectedFaces: 3 }).detect(photo);
-  const face = faces.reduce<DOMRectReadOnly | undefined>(
+  const faces = await findFaces(photo, photo.width, photo.height);
+  const face = faces.reduce<FoundFace['boundingBox'] | undefined>(
     (best, { boundingBox }) => !best || boundingBox.width > best.width ? boundingBox : best, undefined);
   if (!face) return undefined;
 

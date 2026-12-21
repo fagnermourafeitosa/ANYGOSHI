@@ -47,4 +47,35 @@ const shy: Reaction = {
   },
 };
 
-export const presenceReactions: readonly Reaction[] = [leanBack, watchGo, shy];
+/** A face it does not know: draws back, narrows one eye and studies it sideways. */
+const wary: Reaction = {
+  name: 'wary', trigger: 'stranger_seen', doing: 'studying a face you do not know', duration: [2.4, 3],
+  weight: ({ confident }) => 1 - 0.3 * confident,
+  play({ progress: p, side }, body) {
+    const amount = envelope(p, 0.18);
+    body.add('size', -0.1 * amount);
+    body.add('x', side * 0.2 * amount);
+    body.add('tilt', side * 0.2 * amount);
+    body.add('eyeOpen', -0.25 * amount);
+    body.add('asymmetry', side * 0.7 * amount);
+    body.add('glow', -0.15 * amount);
+    body.look(-side * 0.25 * amount, 0);
+  },
+};
+
+/** Opens its eyes to an empty room: looks to one side, then the other, and sinks a little. */
+const searchRoom: Reaction = {
+  name: 'search_room', trigger: 'nobody_here', doing: 'looking around for the owner in an empty room', duration: [3.6, 4.4],
+  weight: ({ close }) => 0.9 + 0.3 * close,
+  play({ progress: p, side }, body) {
+    const amount = envelope(p, 0.15);
+    const sweep = side * Math.sin(p * Math.PI * 2);
+    body.look(sweep * amount, p > 0.75 ? 0.4 : -0.1);
+    body.add('x', 0.25 * sweep * amount);
+    body.add('stretch', 0.08 * arc(p / 0.7));
+    body.add('eyeOpen', 0.25 * arc(p / 0.7));
+    body.add('y', 0.18 * arc((p - 0.65) / 0.35));
+  },
+};
+
+export const presenceReactions: readonly Reaction[] = [leanBack, watchGo, shy, wary, searchRoom];

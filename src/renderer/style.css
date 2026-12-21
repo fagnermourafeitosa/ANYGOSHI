@@ -21,6 +21,8 @@ body {
   border-radius: 33px;
   background: linear-gradient(155deg, #3c3a35, #22211e 55%, #2a2925);
   box-shadow: inset 0 1px #ffffff17, 0 2px 5px #0006;
+  /* The whole case moves the window; the screen inside keeps its touches. */
+  app-region: drag;
 }
 
 .oled {
@@ -32,6 +34,7 @@ body {
     linear-gradient(145deg, #151411 0%, transparent 38%),
     #050504;
   box-shadow: inset 0 1px #ffffff10;
+  app-region: no-drag;
 }
 
 canvas {
@@ -45,7 +48,7 @@ canvas {
 .window-drag-area {
   position: absolute;
   inset: 0 12% auto;
-  height: 26px;
+  height: 44px;
   app-region: drag;
   user-select: none;
 }

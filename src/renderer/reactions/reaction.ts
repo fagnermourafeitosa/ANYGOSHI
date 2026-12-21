@@ -16,7 +16,7 @@ export const triggerCategories = {
   happier: 'feeling', sadder: 'feeling', livelier: 'feeling', calmer: 'feeling',
   closer: 'feeling', hurt: 'feeling', prouder: 'feeling', humbler: 'feeling',
   // The owner in view of the camera.
-  face_near: 'presence', face_gone: 'presence', stared_at: 'presence',
+  face_near: 'presence', face_gone: 'presence', stared_at: 'presence', stranger_seen: 'presence', nobody_here: 'presence',
   // The clock.
   morning: 'time', hour: 'time', evening: 'time', late: 'time', left_alone: 'time',
 } as const;

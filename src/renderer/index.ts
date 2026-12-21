@@ -35,8 +35,16 @@ async function start(): Promise<void> {
 
   bindSurface(canvas, display.swarm.width, display.swarm.height, display);
   bindShortcuts(display);
-  const { notify, speakFirst, configure } = bindVoiceControl(display);
-  const ownerSeen = bindCompany(display, speakFirst);
+  const { notify, speakFirst, configure } = bindVoiceControl(display, known => company.setKnown(known), () => company.lookAgain());
+  const known = await window.anygoshi.knownOwner();
+  const camera = bindCamera((face, who) => {
+    display.see(face);
+    company.sample(face !== undefined, who);
+  }, error => {
+    console.warn('Câmera indisponível.', error);
+    if (error instanceof CameraDenied) notify('Permita a câmera nos Ajustes do Mac para eu te olhar.');
+  }, sight => { void window.anygoshi.sight(sight).catch(() => {}); });
+  const company = bindCompany(display, known, speakFirst, camera);
   const paintAddons = bindAddonViews(display, document.querySelector<HTMLElement>('.addons')!);
   if (await window.anygoshi.debugMode()) {
     startDebug(() => display.state);
@@ -45,17 +53,10 @@ async function start(): Promise<void> {
   }
   display.showBeing();
   void display.bindHabits().catch(() => console.warn('Hábitos indisponíveis.'));
-  const camera = bindCamera(face => {
-    display.see(face);
-    ownerSeen(face !== undefined);
-  }, error => {
-    console.warn('Câmera indisponível.', error);
-    if (error instanceof CameraDenied) notify('Permita a câmera nos Ajustes do Mac para eu te olhar.');
-  });
   await bindPreferences(settings => {
     configure(settings);
     camera.setEnabled(settings.camera);
-  });
+  }, known => company.setKnown(known));
   setInterval(() => display.tick(), 250);
   bindDesktopActivation({
     activate() { display.activate(); camera.setActive(true); },

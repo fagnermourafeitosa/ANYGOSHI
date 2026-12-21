@@ -1,7 +1,8 @@
 import type { Preferences } from '../ipc';
 import type { Settings } from '../usage';
+import type { KnownOwner } from '../company/who';
 
-export async function bindPreferences(apply: (settings: Settings) => void): Promise<void> {
+export async function bindPreferences(apply: (settings: Settings) => void, onOwner: (known: KnownOwner) => void): Promise<void> {
   const api = window.anygoshi;
   const dialog = document.querySelector('dialog')!;
   const form = dialog.querySelector('form')!;
@@ -44,6 +45,28 @@ export async function bindPreferences(apply: (settings: Settings) => void): Prom
     }
   }
 
+  function showOwner(owner: Preferences['owner']): void {
+    const line = dialog.querySelector('#owner span')!;
+    const forget = dialog.querySelector<HTMLButtonElement>('#owner button')!;
+    line.textContent = owner
+      ? `${owner.name} · ${owner.face ? `conheço seu rosto desde ${new Date(owner.since).toLocaleDateString('pt-BR')}` : 'ainda não guardei seu rosto'}`
+      : 'Ainda não sei quem é você. Pergunto quando abrir de novo.';
+    forget.hidden = !owner;
+    forget.textContent = 'Esquecer meu rosto';
+    let confirming = false;
+    forget.onclick = async () => {
+      if (!confirming) {
+        confirming = true;
+        forget.textContent = 'Confirmar?';
+        return;
+      }
+      try {
+        onOwner(await api.forgetOwner());
+        showOwner(undefined);
+      } catch { error.textContent = 'Não consegui esquecer. Tente outra vez.'; }
+    };
+  }
+
   async function open(): Promise<void> {
     if (dialog.open) return;
     const data = await api.preferences();
@@ -59,6 +82,7 @@ export async function bindPreferences(apply: (settings: Settings) => void): Prom
       'Tokens · ' + s.input + ' entrada · ' + s.output + ' saída\nCache · ' + s.read + ' lidos · ' + s.write + ' gravados';
     error.textContent = '';
     showFacts(data);
+    showOwner(data.owner);
     dialog.showModal();
     dialog.scrollTop = 0;
   }

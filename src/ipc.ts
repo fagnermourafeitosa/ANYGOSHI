@@ -2,6 +2,7 @@
 // `AnygoshiBridge` as `window.anygoshi`; the main process handles each channel.
 import type { PortraitFrameId } from './portrait-frames';
 import type { Game, Habits } from './habits';
+import type { FoundFace, Arrival, KnownOwner, Sight } from './company/who';
 import type { Mood } from './mood';
 
 /** What the addons show: whether one holds the conversation, and each one's state. */
@@ -13,7 +14,7 @@ import type { EarlyReply, KnownAnimation, VoiceTurn } from './voice';
 
 import type { Settings, createMeter } from './usage';
 import type { Fact } from './memory/store';
-export type Preferences = { kokoro: boolean; whisper: boolean; settings: Settings; stats: ReturnType<ReturnType<typeof createMeter>['totals']>; facts: Fact[] };
+export type Preferences = { kokoro: boolean; whisper: boolean; settings: Settings; stats: ReturnType<ReturnType<typeof createMeter>['totals']>; facts: Fact[]; owner?: { name: string; since: number; face: boolean } };
 export const channels = {
   habits: 'company:habits',
   play: 'company:play',
@@ -40,6 +41,12 @@ export const channels = {
   greet: 'company:greet',
   look: 'company:look',
   ownerHere: 'company:owner-here',
+  knownOwner: 'company:known-owner',
+  findFaces: 'company:find-faces',
+  identifyFace: 'company:identify-face',
+  rememberFace: 'company:remember-face',
+  forgetOwner: 'company:forget-owner',
+  sight: 'company:sight',
   longing: 'company:longing',
   addonSay: 'addons:say',
   addonView: 'addons:view',
@@ -84,7 +91,20 @@ export interface AnygoshiBridge {
   debugMode(): Promise<boolean>;
   /** Starts a new conversation; the one before goes into the long memory. Resolves with the resting mood. */
   resetConversation(): Promise<Mood>;
-  greet(): Promise<VoiceTurn>;
+  /** Anygoshi speaks first, according to who is there. */
+  greet(arrival: Arrival): Promise<VoiceTurn>;
+  /** What is known of the owner; asked once at start. */
+  knownOwner(): Promise<KnownOwner>;
+  /** The faces in a small RGBA picture `width` pixels wide, for a browser that cannot find them itself. */
+  findFaces(pixels: Uint8ClampedArray, width: number): Promise<FoundFace[]>;
+  /** How much a straightened face crop (112×112 RGBA) looks like the owner, -1 to 1; undefined without one. */
+  identifyFace(crop: Uint8ClampedArray): Promise<number | undefined>;
+  /** Keeps the person who just said their name, from a few crops of their face. */
+  rememberFace(crops: Uint8ClampedArray[]): Promise<{ said: string; known: KnownOwner }>;
+  /** Forgets the owner's face and name. */
+  forgetOwner(): Promise<KnownOwner>;
+  /** Who the camera shows, when it changes. */
+  sight(sight: Sight): Promise<void>;
   /** The owner asked for a photo: Anygoshi sees the camera photo (JPEG) with their `words`. */
   look(photo: Uint8Array, words: string): Promise<VoiceTurn>;
   /** The camera sees the owner. Resolves with how much it missed them when this is a reunion. */

@@ -14,13 +14,16 @@ import { emojiForeground, Foreground, prepareForeground } from './particles/fore
 import { debugTurn } from './debug';
 import { setParticleColor } from './particles/render';
 import { keepInGallery, savedForeground } from './addons/gallery';
-import { takePhoto } from './camera';
+import { learnFace, takePhoto } from './camera';
+import type { Arrival, KnownOwner } from '../company/who';
 import { VoiceListener } from './recording';
 import { playSpeech } from './speech';
 
 // With nothing heard or said for this long, the microphone closes by itself,
 // so a room full of other voices does not keep calling Claude.
 const quietBeforeMute = 10_000;
+// Having asked who they are, it waits longer for the answer.
+const quietBeforeMuteWaiting = 60_000;
 
 /** The first character when it is an emoji. */
 function singleEmoji(text: string): string | undefined {
@@ -141,10 +144,11 @@ export interface VoiceControl {
    * free: muted, the owner talking, or a turn already running.
    */
   configure(settings: import('../usage').Settings): void;
-  speakFirst(): boolean;
+  speakFirst(arrival: Arrival): boolean;
 }
 
-export function bindVoiceControl(display: Display): VoiceControl {
+/** `onOwner`: the owner was just met, with what is now known of them. */
+export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) => void, onLook: () => void): VoiceControl {
   const device = document.querySelector<HTMLElement>('.device')!;
   const microphone = device.querySelector<HTMLButtonElement>('#voice-button')!;
   const reset = device.querySelector<HTMLButtonElement>('#reset-button')!;
@@ -168,6 +172,8 @@ export function bindVoiceControl(display: Display): VoiceControl {
   // Muted by itself after a quiet while, not by the owner: seeing the owner opens it again.
   let mutedByQuiet = false;
   let quietTimer: number | undefined;
+  // It asked who they are.
+  let waiting = false;
   // Dev mode: turns go to the dev conversation, which has the local tools.
   let devMode = false;
   let turnRunning = false;
@@ -368,8 +374,23 @@ export function bindVoiceControl(display: Display): VoiceControl {
     const before = display.takeIdleNote();
     await runTurn(async () => {
       const heard = await window.anygoshi.converse(wav, devMode, before);
+      meeting = heard.meet === true;
+      watchAfter = heard.watch === true;
       // Asked for a photo: Anygoshi looks, and Claude sees it with the words.
       return heard.look ? lookAtOwner(heard.transcript) : heard;
+    });
+  }
+
+  // They just said who they are: once the answer is spoken, their face is learned.
+  let meeting = false;
+  // They asked to be looked at.
+  let watchAfter = false;
+  function meetOwner(): void {
+    void runTurn(async () => {
+      display.setActivity('listening');
+      const { said, known } = await window.anygoshi.rememberFace(await learnFace());
+      onOwner(known);
+      return { transcript: '', said };
     });
   }
 
@@ -459,6 +480,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
         console.warn('A resposta falhou depois de começar a falar.', done.error);
       } else {
         const { transcript, reply, mood, notice } = done.result;
+        waiting = done.result.waiting === true;
         if (done.result.baseline) display.setBaseline(done.result.baseline);
         if (mood) display.setMood(mood);
         if (!first?.feeling && reply?.mood) display.feel(reply.mood);
@@ -506,6 +528,16 @@ export function bindVoiceControl(display: Display): VoiceControl {
       if (!hearing) listener.release();
       else display.setActivity('listening');
       waitForQuiet();
+      if (watchAfter) {
+        watchAfter = false;
+        onLook();
+      }
+      if (meeting) {
+        // What was said meanwhile waits: the face comes first, while they still look.
+        meeting = false;
+        meetOwner();
+        return;
+      }
       if (pending) {
         const wav = pending;
         pending = undefined;
@@ -602,7 +634,7 @@ export function bindVoiceControl(display: Display): VoiceControl {
       if (muted || hearing || turnRunning) return waitForQuiet();
       setMuted(true);
       mutedByQuiet = true;
-    }, quietBeforeMute);
+    }, waiting ? quietBeforeMuteWaiting : quietBeforeMute);
   }
 
   microphone.addEventListener('click', () => setMuted(!muted));
@@ -657,11 +689,11 @@ export function bindVoiceControl(display: Display): VoiceControl {
     notify('Conversa nova.');
   });
 
-  /** Local greeting without a photo. */
-  function speakFirst(): boolean {
-    if (muted && mutedByQuiet && !display.focused) setMuted(false);
+  /** Local greeting without a photo. To an empty room the microphone stays closed. */
+  function speakFirst(arrival: Arrival): boolean {
+    if (muted && mutedByQuiet && !display.focused && arrival !== 'nobody') setMuted(false);
     if (muted || hearing || turnRunning || display.focused || document.querySelector('dialog[open]')) return false;
-    void runTurn(() => window.anygoshi.greet());
+    void runTurn(() => window.anygoshi.greet(arrival));
     return true;
   }
   return { notify, speakFirst, configure };

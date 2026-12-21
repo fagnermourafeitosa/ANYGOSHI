@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { build } from 'esbuild';
 
 // Kyutai Pocket TTS, official macOS arm64 binary (voice "rafael"). The model
@@ -17,6 +18,33 @@ const pocketTts = {
   url: 'https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-aarch64-apple-darwin.tar.gz',
   sha256: 'ee9ca6c7c000ee72c5846e3a8ba01d08f56636d94a614d2259c3f12b8fd69afa',
 };
+
+// From the OpenCV Zoo: SFace (Apache 2.0) tells the owner's face from others, and
+// YuNet (MIT) finds faces for a tablet, whose browser cannot.
+const zoo = 'https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models';
+const models = [
+  {
+    file: 'vendor/sface/sface.onnx',
+    url: `${zoo}/face_recognition_sface/face_recognition_sface_2021dec.onnx`,
+    sha256: '0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79',
+  },
+  {
+    file: 'vendor/yunet/yunet.onnx',
+    url: `${zoo}/face_detection_yunet/face_detection_yunet_2023mar.onnx`,
+    sha256: '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4',
+  },
+];
+
+for (const { file, url, sha256 } of models) {
+  if (existsSync(file)) continue;
+  console.log(`Baixando ${url}`);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Falha ao baixar ${url}: ${response.status}`);
+  const model = Buffer.from(await response.arrayBuffer());
+  if (createHash('sha256').update(model).digest('hex') !== sha256) throw new Error(`Checksum inesperado para ${file}.`);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, model);
+}
 
 if (process.platform === 'darwin' && process.arch === 'arm64' && !existsSync(pocketTts.binary)) {
   console.log(`Baixando ${pocketTts.url}`);
