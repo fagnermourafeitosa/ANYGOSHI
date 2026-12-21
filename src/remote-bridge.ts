@@ -39,6 +39,13 @@ document.addEventListener('visibilitychange', reportVisible);
 
 const events = new EventSource(`/events?id=${id}`);
 events.onopen = reportVisible;
+// The Mac came back with another build: this page would not know what it now sends.
+let version: string | undefined;
+events.addEventListener('version', event => {
+  const current = (event as MessageEvent<string>).data;
+  if (version && version !== current) location.reload();
+  version = current;
+});
 events.onmessage = event => {
   const [channel, ...args] = decode(JSON.parse(event.data as string)) as [string, ...unknown[]];
   for (const listener of listeners.get(channel) ?? []) listener(...args);

@@ -6,6 +6,8 @@
 // It listens on 127.0.0.1 only. A tablet on USB reaches it with
 // `adb reverse tcp:<port> tcp:<port>`, and to the tablet's browser it is then
 // http://localhost, a secure context where the microphone and camera work.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
@@ -55,6 +57,10 @@ export function serveRemote(root: string, port: number): Remote {
   const handlers = new Map<string, Handler>();
   const streams = new Map<string, ServerResponse>();
   const shown = new Set<string>();
+  // Which build this is: a page left open from another one reloads itself.
+  const build = createHash('sha256');
+  for (const name of ['index.html', 'index.js', 'index.css', 'remote-bridge.js']) build.update(readFileSync(join(root, name)));
+  const version = build.digest('hex').slice(0, 16);
   const allowedHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
 
   handlers.set(remoteVisible, (id: unknown, value: unknown) => {
@@ -129,7 +135,7 @@ export function serveRemote(root: string, port: number): Remote {
       return;
     }
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-    response.write(': ok\n\n');
+    response.write(`event: version\ndata: ${version}\n\n`);
     streams.set(id, response);
     request.on('close', () => {
       if (streams.get(id) === response) streams.delete(id);

@@ -89,6 +89,8 @@ ANYGOSHI_REMOTE=47321 ./node_modules/electron/dist/Electron.app/Contents/MacOS/E
 
 Na primeira vez, abra `http://localhost:47321` no Chrome do tablet e toque no botão de instalar da barra de endereço. Depois, abra o app Anygoshi pela tela inicial. Para o tablet o endereço é `localhost`, então o Chrome libera microfone e câmera sem certificado. No Mac, o servidor só aceita conexões da própria máquina e não fica exposto na rede.
 
+Se o app reabrir no Mac com uma versão nova, a página do tablet se recarrega sozinha.
+
 Para encerrar, use Ctrl+C no terminal ou Sair no ícone do Dock.
 
 ## Funcionalidades
