@@ -6,7 +6,7 @@
 
 Chegue perto e ele levanta os olhos. Se você ficar em silêncio, ele se espreguiça e, depois de um tempo, cochila. Quando vocês conversam, as mesmas 4.200 partículas coloridas que formam o corpo podem virar aquilo que ele está descrevendo.
 
-<p align="center"><img src="docs/images/speaking.png" width="235" alt="Anygoshi falando"> <img src="docs/images/internet.png" width="235" alt="Torre Eiffel em partículas"> <img src="docs/images/paste.png" width="235" alt="Retrato de um cachorro feito de luz"></p>
+<p align="center"><img src="docs/images/speaking.png" width="235" alt="Anygoshi falando"> <img src="docs/images/internet.png" width="235" alt="Uma arara em partículas coloridas"> <img src="docs/images/paste.png" width="235" alt="Retrato de um cachorro feito de luz"></p>
 
 O que acontece entre uma fala e outra é parte da conversa. O Anygoshi guarda lembranças, muda de humor e aprende movimentos. Quando um gesto conhecido serve, ele o repete com outra intensidade ou direção. Quando precisa de um movimento novo, o Claude pode escrever o código da animação na hora. O Mac executa esse código em um ambiente isolado e faz o corpo acompanhar a voz.
 
@@ -103,7 +103,7 @@ Para encerrar, use Ctrl+C no terminal ou Sair no ícone do Dock.
 
 **Faça carinho.** Comece de um lado da cabeça e deslize com o botão pressionado. Ele se inclina, sorri e usa 60 partículas para desenhar o contorno de um coração que flutua acima da cabeça, pulsa e se desfaz. Deixe passar alguns segundos antes de repetir.
 
-<p align="center"><img src="docs/images/batidas.gif" width="300" alt="Anygoshi repete as batidas, recebe carinho e forma um coração dourado"></p>
+<p align="center"><img src="docs/images/batidas.gif" width="300" alt="Anygoshi repete as batidas, recebe carinho e forma um coração"></p>
 
 **Hábitos.** Depois de um período de silêncio, ele pode oferecer o lado da cabeça que costuma receber carinho, marcar duas batidas ou soltar uma faísca para você pegar. Sem um favorito ainda, ele se espreguiça de manhã, brinca com a luz à tarde e no começo da noite e boceja mais tarde. As brincadeiras dão espaço à conversa e ficam suspensas durante o foco e com movimento reduzido.
 
@@ -147,7 +147,7 @@ Não há texto na tela. O estado aparece no corpo e num sinal no canto superior 
 | Pensando com o Claude | a teia acende com sinais, gira mais rápido e brilha; os olhos varrem de um lado para o outro | "IA" pulsando |
 | Falando | boca e corpo seguem o volume da voz | nada |
 
-<img src="docs/images/internet.png" width="260" alt="A Torre Eiffel em partículas">
+<img src="docs/images/internet.png" width="260" alt="Uma arara em partículas, com as próprias cores">
 
 Durante a fala ele vira a foto do assunto da resposta: busca na internet, recorta o assunto e forma em partículas, e volta ao corpo quando termina de falar. Um assunto abstrato vira o objeto que o representa, como uma nuvem para a previsão de chuva. Se você pedir, ele fica naquela forma.
 
