@@ -87,6 +87,11 @@ export function asksToLook(text: string): boolean {
     && /\b(olha|olhe|olhar) (so )?(aqui )?(pra|para) mim\b|\bme (olha|olhe|ve|veja|vendo|enxerga|enxergando|reconhece|reconheceu)\b|\bquem (sou eu|eu sou|esta aqui)\b|\b(liga|ligue|ligar|abre|abra|abrir) (a |sua )?camera\b/.test(plain);
 }
 
+/** Asking to see something: "mostra…", or a picture of it by any verb. */
+export function asksToSee(text: string): boolean {
+  return /\b(mostr\w*|exib\w*|fotos?|image[mn]s?|retratos?)\b/.test(plainText(text));
+}
+
 export function createOwner(store: OwnerStore) {
   // What the last question was about, while an answer is expected.
   let asking: 'name' | 'confirm' | 'claim' | undefined;

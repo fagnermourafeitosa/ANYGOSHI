@@ -6,7 +6,9 @@ export function photoTone(image: ImageData, foreground: number[]): Float32Array 
   const tone = new Float32Array(width * height);
   for (const index of foreground) {
     const offset = index * 4;
-    const shade = 0.2126 * data[offset] + 0.7152 * data[offset + 1] + 0.0722 * data[offset + 2];
+    const luma = 0.2126 * data[offset] + 0.7152 * data[offset + 1] + 0.0722 * data[offset + 2];
+    // A vivid red or blue has little luma, yet it must shine as much as it does to the eye.
+    const shade = 0.4 * luma + 0.6 * Math.max(data[offset], data[offset + 1], data[offset + 2]);
     tone[index] = shade;
     histogram[Math.round(shade)]++;
   }

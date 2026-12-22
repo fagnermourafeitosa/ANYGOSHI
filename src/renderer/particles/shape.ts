@@ -1,4 +1,5 @@
 import sdf from 'bitmap-sdf';
+import { pictureColors } from './color';
 import { photoTone } from './photo-tone';
 
 export interface Point {
@@ -14,6 +15,8 @@ export class Shape {
   readonly normalY: Float32Array;
   readonly pixels: number[] = [];
   readonly tone?: Float32Array;
+  /** A picture's colors, three bytes a pixel. */
+  readonly colors?: Uint8Array;
   private readonly distribution?: Float32Array;
 
   constructor(image: ImageData, preserveTone: boolean) {
@@ -40,6 +43,7 @@ export class Shape {
     }
     this.width = width;
     this.tone = preserveTone ? photoTone(image, this.pixels) : undefined;
+    this.colors = preserveTone ? pictureColors(image, this.pixels) : undefined;
     const tone = this.tone;
     if (tone) {
       let total = 0;

@@ -6,7 +6,25 @@ export interface Foreground {
   aspectRatio: number;
 }
 
-export async function prepareForeground(image: ImageBitmap): Promise<Foreground | undefined> {
+// The model did its job when it found at least this part of what must be kept.
+const keepBelow = 0.7;
+
+/** An ellipse, in fractions of the picture's width and height. */
+interface Ellipse {
+  x: number;
+  y: number;
+  radiusX: number;
+  radiusY: number;
+}
+
+/**
+ * Cuts the subject out of a picture. `cutFrom`: the same picture before it was
+ * relit, for the model to look at. `keep`: a part that is the subject for sure,
+ * used when the model misses much of it.
+ */
+export async function prepareForeground(
+  image: ImageBitmap | HTMLCanvasElement, { cutFrom, keep }: { cutFrom?: ImageBitmap; keep?: Ellipse } = {},
+): Promise<Foreground | undefined> {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = inputSize;
   const ctx = canvas.getContext('2d')!;
@@ -17,10 +35,26 @@ export async function prepareForeground(image: ImageBitmap): Promise<Foreground 
   const area = inputSize * inputSize;
   const hasTransparency = pixels.data.some((value, index) => index % 4 === 3 && value < 128);
   if (!hasTransparency) {
-    const alpha = await window.anygoshi.segmentForeground(pixels.data);
-    for (let i = 0; i < area; i++) {
-      pixels.data[i * 4 + 3] = alpha[i];
+    let seen = pixels.data;
+    if (cutFrom) {
+      ctx.drawImage(cutFrom, 0, 0, inputSize, inputSize);
+      seen = ctx.getImageData(0, 0, inputSize, inputSize).data;
     }
+    const alpha = await window.anygoshi.segmentForeground(seen).catch(error => {
+      if (!keep) throw error;
+      return new Uint8ClampedArray(area);
+    });
+    if (keep) {
+      const inside: number[] = [];
+      for (let i = 0; i < area; i++) {
+        const x = ((i % inputSize + 0.5) / inputSize - keep.x) / keep.radiusX;
+        const y = ((Math.floor(i / inputSize) + 0.5) / inputSize - keep.y) / keep.radiusY;
+        if (Math.hypot(x, y) <= 1) inside.push(i);
+      }
+      const found = inside.filter(i => alpha[i] >= 128).length;
+      if (found < inside.length * keepBelow) for (const i of inside) alpha[i] = 255;
+    }
+    for (let i = 0; i < area; i++) pixels.data[i * 4 + 3] = alpha[i];
     ctx.putImageData(pixels, 0, 0);
   }
 

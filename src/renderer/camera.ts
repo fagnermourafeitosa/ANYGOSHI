@@ -9,9 +9,14 @@ import type { SeenFace } from './being';
 import { Identity } from './company/identity';
 import { cropFace } from './face-crop';
 import { findFaces } from './find-faces';
+import type { Foreground } from './particles/foreground';
 import { framePortrait } from './photo-framing';
 
 const intervalMs = 150;
+// When the browser sees no face, the Mac looks too: on every sample while someone was
+// just there, and only now and then in an empty room, to spare the processor.
+const justSeenMs = 3_000;
+const emptyLookMs = 900;
 // A camera that did not open is tried again: the screen may only just be reaching the Mac.
 const retryMs = 1_500;
 const failuresToTell = 3;
@@ -151,14 +156,20 @@ async function openVideo(signal: AbortSignal, constraints: MediaTrackConstraints
 async function watchFace(signal: AbortSignal, onFace: OnFace, onSight: (sight: Sight) => void): Promise<void> {
   const { video } = await openVideo(signal, { width: 640, height: 480, frameRate: 15 });
   let timer: number | undefined;
+  let seenAt = -Infinity;
+  let lookedAt = -Infinity;
   signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true });
   async function detect(): Promise<void> {
     if (signal.aborted) return;
     if (focused() && video.videoWidth) {
       try {
-        const faces = await findFaces(video, video.videoWidth, video.videoHeight);
+        const started = performance.now();
+        const thorough = started - seenAt < justSeenMs || started - lookedAt >= emptyLookMs;
+        if (thorough) lookedAt = started;
+        const faces = await findFaces(video, video.videoWidth, video.videoHeight, thorough);
         if (signal.aborted || !focused()) return;
         const now = performance.now();
+        if (faces.length) seenAt = now;
         const near = faces.map(({ boundingBox: { x, y, width, height }, landmarks }): DetectedFace => ({
           x: (x + width / 2) / video.videoWidth,
           y: (y + height / 2) / video.videoHeight,
@@ -202,7 +213,7 @@ const photoWidth = 1024;
 /** One photo from the camera: whole, for Claude, and framed on the face, to form. */
 export interface Photo {
   jpeg: Uint8Array;
-  portrait?: Blob;
+  portrait?: Foreground;
 }
 
 /** Takes one photo from the camera. */

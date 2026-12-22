@@ -1,7 +1,8 @@
 // The gallery: pictures kept by name, already turned into cut-outs, so asking
 // for one forms it at once. A picture pasted in is shown and Anygoshi asks who
 // it is; the next words name it. The owner's own photo, when they ask for one,
-// is kept too. All of it is understood locally, with no call to Claude.
+// is kept too. All of it is understood locally, with no call to Claude. A name
+// that is not kept goes on to Claude, who can become a public figure from the web.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SavedForm } from '../../voice';
@@ -82,7 +83,7 @@ function nameIn(words: Words): { name: string; plain: string } | undefined {
 
 export const gallery: AddonModule = {
   name: 'gallery',
-  can: 'Keeps pictures by name and becomes them. To keep one, the owner pastes a picture on the window with Command V and then says the name; a photo you take of them is kept too. Wording to show one: "mostra foto de <name>", with the name exactly as listed in the turn, or "mostra minha foto" for the owner. A name that is not listed is not kept.',
+  can: 'Keeps pictures by name and becomes them. To keep one, the owner pastes a picture on the window with Command V and then says the name; a photo you take of them is kept too. Wording to show one: "mostra foto de <name>", with the name exactly as listed in the turn, or "mostra minha foto" for the owner. A name that is not listed is not kept, so never put it in a command. When it is a public figure, become their picture from the web: asking to see a person is asking you to become them and stay, so every moment has the form image, `image_url` is their Wikipedia article and `keep_form` is true. When it is someone you do not know, say you have no picture of them and ask the owner to paste one: never show a stranger who has the same name.',
   create(host) {
     let items = host.load<Item[]>('items') ?? [];
     let waiting: (Incoming & { at: number }) | undefined;
@@ -189,6 +190,8 @@ export const gallery: AddonModule = {
           }
           // The same in lower case may be a thing: Claude, who has the list, decides.
           if (close) return undefined;
+          // Online, Claude may know who it is and find a picture on the web.
+          if (host.online() && !words.mended) return undefined;
           return name ? { say: `Não tenho foto de ${name}. Cola uma que eu guardo.`, missed: true } : undefined;
         }
       },

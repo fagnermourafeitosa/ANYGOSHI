@@ -11,11 +11,12 @@
 import { skyForeground } from './sky';
 import { type ClockChange, type EarlyReply, type Sky, type Moment, parseColor, type SavedForm, sentences, type VoiceReply, type VoiceTurn } from '../voice';
 import type { Display } from './display';
-import { emojiForeground, Foreground, prepareForeground } from './particles/foreground';
+import { emojiForeground, Foreground } from './particles/foreground';
 import { debugTurn } from './debug';
-import { setParticleColor } from './particles/render';
+import { setParticleColor } from './particles/color';
 import { keepInGallery, savedForeground } from './addons/gallery';
 import { learnFace, takePhoto } from './camera';
+import { pictureForeground } from './photo-framing';
 import type { Arrival, KnownOwner } from '../company/who';
 import { VoiceListener } from './recording';
 import { playSpeech } from './speech';
@@ -50,7 +51,7 @@ async function preparePicture(url: string, search: string): Promise<Form | undef
     const { bytes } = picture;
     const bitmap = await createImageBitmap(new Blob([bytes]));
     try {
-      const form = await prepareForeground(bitmap);
+      const form = await pictureForeground(bitmap);
       return form ? { form, label: 'imagem' } : undefined;
     } finally {
       bitmap.close();
@@ -315,7 +316,7 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
     // A color the owner asked for arrives as Anygoshi starts answering.
     const color = parseColor(early.color);
     if (color) {
-      setParticleColor(color, performance.now() / 1000);
+      setParticleColor(color);
       debugTurn({ color });
     }
     // Where each sentence starts in the speech, in the same measure as the words.
@@ -403,17 +404,12 @@ export function bindVoiceControl(display: Display, onOwner: (known: KnownOwner) 
   let photoShown = false;
 
   /** Shows the owner's photo, framed on the face, and keeps it in the gallery. */
-  async function showOwnerPhoto(portrait: Blob): Promise<void> {
-    const bitmap = await createImageBitmap(portrait);
+  async function showOwnerPhoto(form: Foreground): Promise<void> {
     try {
-      const form = await prepareForeground(bitmap);
-      if (!form) return;
       photoShown = display.transformInto(form, 'você');
       await keepInGallery(form, true);
     } catch (error) {
       console.warn('Falha ao mostrar a foto.', error);
-    } finally {
-      bitmap.close();
     }
   }
 

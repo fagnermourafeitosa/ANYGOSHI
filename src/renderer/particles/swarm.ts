@@ -1,5 +1,6 @@
 import { createNoise3D } from 'simplex-noise';
 import { compose, Content, EdgeVisibility } from './composition';
+import type { Rgb } from './color';
 import type { Foreground } from './foreground';
 import { photoTone } from './photo-tone';
 import type { Influence } from './presence';
@@ -29,6 +30,12 @@ export class Particle implements Point {
   // way and trades them for the new shape's as it arrives.
   carriedLight?: number;
   carriedSize = 1;
+  /** Its color on screen, easing toward the picture's or the field's (see render). */
+  color: Rgb = [255, 200, 30];
+  /** The color of its place in a picture; without one it takes the field's. */
+  own?: Rgb;
+  /** Part of an eye of the body. */
+  eye = false;
 
   constructor(public x: number, public y: number) {}
 
@@ -108,6 +115,11 @@ export class Swarm {
       particle.carry();
     });
     return true;
+  }
+
+  /** Back to being the body: no picture's colors anymore. */
+  release(): void {
+    for (const p of this.particles) p.own = undefined;
   }
 
   /** The particles take their look as it is now: call it when they are handed over late. */
@@ -218,6 +230,17 @@ export class Swarm {
         : 0.18 + 0.82 * coverage * shade ** 0.9;
       const visibility = edges ? edges.columns[displayX] * edges.rows[displayY] : 1;
       const radiusScale = shade === undefined ? 1 : 0.86 + 0.24 * shade;
+      p.eye = false;
+      if (!shape.colors) p.own = undefined;
+      else if (!p.target || p.carriedLight === undefined || p.flight > flightDuration * 0.3) {
+        // Wandering off the picture it keeps the last color; flying in, it takes the one it goes to.
+        let place = shape.distance[displayIndex] > 0 ? displayIndex : -1;
+        if (place < 0 && p.target) place = Math.min(this.height - 1, Math.floor(p.target.y)) * this.width + Math.min(this.width - 1, Math.floor(p.target.x));
+        if (place >= 0 && shape.distance[place] > 0) {
+          const own = p.own ??= [0, 0, 0];
+          for (let channel = 0; channel < 3; channel++) own[channel] = shape.colors[place * 3 + channel];
+        }
+      }
       let light = brightness * visibility;
       let size = radiusScale;
       if (p.target && p.carriedLight !== undefined) {

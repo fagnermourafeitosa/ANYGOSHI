@@ -133,7 +133,7 @@ As melhorias seguem o que a pesquisa diz que mais importa para parecer vivo (olh
 
 ### Design
 
-- Tudo é partícula dourada sobre preto. Nada de emoji, ícone ou elemento que não pertença ao bichinho.
+- Tudo é partícula sobre preto. Uma imagem empresta as próprias cores; o resto usa o campo de cores de `particles/color.ts`, ou a cor única que o dono pediu. Os olhos ficam claros. Nada de emoji, ícone ou elemento que não pertença ao bichinho.
 - Sem texto na tela: estado aparece no corpo e no sinal do canto; avisos são falados.
 - Botões só aparecem com o mouse sobre o aparelho.
 - Quando algo precisa de espaço (o pomodoro), o corpo encolhe e a interface abre; a interface também é feita de partículas.

@@ -1,7 +1,7 @@
 // Downloads the picture Anygoshi turns into. Claude gives a URL, a search, or both.
 // The URL may be a direct image, a Wikipedia article or any other web page: for a
 // page, the picture is the one the page declares as its preview (og:image). The
-// search goes to Openverse, which indexes openly licensed pictures from Flickr,
+// search goes to Wikipedia, for an article by that very name, and then to Openverse, which indexes openly licensed pictures from Flickr,
 // Wikimedia, museums and other collections; it is tried when there is no URL or
 // the URL gives nothing. Every address is treated as untrusted: HTTPS to public hostnames only, image types only,
 // with size caps and a timeout. Nothing touches the disk; bytes go straight to
@@ -34,13 +34,48 @@ function publicHttpsUrl(value: unknown): URL | undefined {
   return url;
 }
 
-/** For a Wikipedia article URL, the address of its lead image. */
-async function wikipediaImage(url: URL, signal: AbortSignal): Promise<string | undefined> {
+// Words of a search that say what kind of picture is wanted, not who or what is in it.
+const pictureWords = /\b(?:portraits?|photos?|photographs?|pictures?|images?|headshots?|faces?)\b/gi;
+const wordsOf = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * The lead image of the article a search is about: one whose title, without what
+ * follows in parentheses, is how the search begins. Any other title is someone or
+ * something else, and is never taken. The longest title is the most exact.
+ */
+async function articleImage(query: string, signal: AbortSignal): Promise<string | undefined> {
+  const wanted = query.replace(pictureWords, ' ').trim();
+  const words = wordsOf(wanted);
+  if (!words.length) return undefined;
+  const pages = async (pick: Record<string, string>) => {
+    // Searches are written in English.
+    const url = new URL('https://en.wikipedia.org/w/api.php');
+    url.search = new URLSearchParams({ action: 'query', format: 'json', prop: 'pageimages', piprop: 'thumbnail', pithumbsize: '500', ...pick }).toString();
+    const response = await fetch(url, { headers: { ...headers, Accept: 'application/json' }, signal });
+    if (!response.ok) return [];
+    const { query: found } = await response.json() as { query?: { pages?: Record<string, { index?: number; title: string; thumbnail?: { source: string } }> } };
+    return Object.values(found?.pages ?? {})
+      .map(page => ({ ...page, title: wordsOf(page.title.replace(/ \(.*\)$/, '')) }))
+      .filter(page => page.thumbnail && page.title.length && page.title.every((word, i) => word === words[i]))
+      .sort((a, b) => b.title.length - a.title.length || (a.index ?? 0) - (b.index ?? 0));
+  };
+  // By the name itself, its first words: a single one is too vague to look up.
+  const said = wanted.split(/\s+/);
+  const names = [4, 3, 2].filter(count => count <= said.length).map(count => said.slice(0, count).join(' '));
+  const [best] = await pages({ generator: 'search', gsrsearch: wanted, gsrlimit: '5' });
+  const [named] = best || !names.length ? [] : await pages({ titles: names.join('|'), redirects: '1' });
+  return (best ?? named)?.thumbnail?.source;
+}
+
+/** For a Wikipedia article URL, the address of its lead image. `query` tells namesakes apart. */
+async function wikipediaImage(url: URL, query: string, signal: AbortSignal): Promise<string | undefined> {
   const title = url.pathname.match(/^\/wiki\/(.+)$/)?.[1];
   if (!title || !/(^|\.)wikipedia\.org$/.test(url.hostname)) return undefined;
   const summary = await fetch(`https://${url.hostname}/api/rest_v1/page/summary/${title}`, { headers, signal });
   if (!summary.ok) return undefined;
-  const page = await summary.json() as { thumbnail?: { source?: string }; originalimage?: { source?: string } };
+  const page = await summary.json() as { type?: string; thumbnail?: { source?: string }; originalimage?: { source?: string } };
+  // A page that only lists namesakes: the search tells which one is meant.
+  if (page.type === 'disambiguation') return articleImage(query, signal);
   // The thumbnail (~320px) already matches the segmentation input size.
   return page.thumbnail?.source ?? page.originalimage?.source;
 }
@@ -106,14 +141,17 @@ export interface Picture {
   source: string;
 }
 
-async function fromUrl(url: URL, signal: AbortSignal): Promise<Picture | undefined> {
-  const lead = await wikipediaImage(url, signal);
+async function fromUrl(url: URL, query: string, signal: AbortSignal): Promise<Picture | undefined> {
+  const lead = await wikipediaImage(url, query, signal);
   const image = lead ? publicHttpsUrl(lead) : url;
   const bytes = image && await download(image, signal);
   return bytes ? { bytes, source: lead ? 'wikipedia' : `link ${url.hostname}` } : undefined;
 }
 
 async function fromSearch(query: string, signal: AbortSignal): Promise<Picture | undefined> {
+  const article = publicHttpsUrl(await articleImage(query, signal).catch(() => undefined));
+  const lead = article && await download(article, signal, false).catch(() => undefined);
+  if (lead) return { bytes: lead, source: `wikipedia, busca "${query}"` };
   for (const address of await searchPictures(query, signal)) {
     const url = publicHttpsUrl(address);
     const bytes = url && await download(url, signal, false).catch(() => undefined);
@@ -131,7 +169,7 @@ export async function fetchImage(value: unknown, query: unknown, signal: AbortSi
   const search = typeof query === 'string' ? query.trim().slice(0, 100) : '';
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
   try {
-    const picture = url && await fromUrl(url, timeout).catch(error => {
+    const picture = url && await fromUrl(url, search, timeout).catch(error => {
       console.warn('Falha ao baixar a imagem do endereço.', url.href, error);
       return undefined;
     });

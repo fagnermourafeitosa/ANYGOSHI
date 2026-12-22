@@ -24,7 +24,7 @@ import { createLocator, macPlace } from './location';
 import { serveRemote } from './remote';
 import { createFaceReader } from './face';
 import { createFaceFinder } from './face-finder';
-import { asksToLook, createOwner, type Owner } from './company/owner';
+import { asksToLook, asksToSee, createOwner, type Owner } from './company/owner';
 import { type Arrival, arrivals, sights } from './company/who';
 
 const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
@@ -271,7 +271,11 @@ function openDisplay(life: Life): void {
         else life.record(heardAs, reply);
       }
       void addons.act(reply.addons);
-      const shown = reply.command?.trim() ? addons.run(reply.command) : undefined;
+      // They asked to see it and the reply is nothing but its picture: it stays, so they can look.
+      const pictured = !photo && Boolean(reply.image_url || reply.image_search) && reply.moments.length > 0
+        && reply.moments.every(moment => moment.form === 'image') && asksToSee(heardAs);
+      if (pictured) reply.keep_form = true;
+      const shown = reply.command?.trim() ? addons.run(reply.command, pictured) : undefined;
       // For tuning the prompt: ANYGOSHI_LOG_REPLIES=1 prints every reply with its time.
       if (process.env.ANYGOSHI_LOG_REPLIES) console.log(JSON.stringify({ transcript, ms: thinkMs, reply }, null, 1));
       if (debug) {

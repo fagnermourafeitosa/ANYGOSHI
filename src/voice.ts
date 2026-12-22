@@ -78,8 +78,8 @@ export interface Moment {
   animations: Animation[];
 }
 
-/** The body's color when the owner never asked for another. */
-export const defaultColor = '#ffd310';
+/** The body's many colors, when the owner never asked for a single one. */
+export const defaultColor = 'original';
 
 export interface VoiceReply {
   /** How this exchange moved Anygoshi's mood, decided before the speech. */
@@ -98,7 +98,7 @@ export interface VoiceReply {
   image_url: string;
   /** Search words naming the subject, used when the URL is empty or gives nothing. */
   image_search: string;
-  /** A new body color as #rrggbb, when the owner asked for one; empty keeps the current color. */
+  /** A new body color as #rrggbb (or "original"), when the owner asked for one; empty keeps the current color. */
   color: string;
   /** What the owner asked, this turn, to be remembered at once. */
   remember?: string[];
@@ -145,9 +145,9 @@ export function sentences(speech: string): string[] {
   return joined;
 }
 
-/** A #rrggbb color, lowercase, or undefined when the value is not one. */
+/** A #rrggbb color or "original", lowercase, or undefined when the value is neither. */
 export function parseColor(value: unknown): string | undefined {
-  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value.trim()) ? value.trim().toLowerCase() : undefined;
+  return typeof value === 'string' && /^(?:#[0-9a-f]{6}|original)$/i.test(value.trim()) ? value.trim().toLowerCase() : undefined;
 }
 
 /** A picture already turned into a cut-out, kept to form again at once (see the gallery addon). */

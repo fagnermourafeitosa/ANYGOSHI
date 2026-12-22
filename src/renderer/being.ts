@@ -977,6 +977,7 @@ export class Being {
       let brightness: number;
       let size: number;
       const role = this.role[i];
+      particle.eye = role === 0;
 
       if (role === 0) {
         const eye = eyes[i < eyeParticles ? 0 : 1];
@@ -1077,7 +1078,7 @@ export class Being {
   private takePlaces(places: Float32Array): void {
     this.rematch = false;
     const wanted: Point[] = this.particles.map((_, i) => ({ x: places[i * 2], y: places[i * 2 + 1] }));
-    const now = this.particles.map(({ x, y, vx, vy, intensity, radiusScale }) => ({ x, y, vx, vy, intensity, radiusScale }));
+    const now = this.particles.map(({ x, y, vx, vy, intensity, radiusScale, color }) => ({ x, y, vx, vy, intensity, radiusScale, color }));
     const given = matchTargets(wanted, now) as typeof now;
     this.particles.forEach((particle, i) => Object.assign(particle, given[i]));
   }

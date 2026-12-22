@@ -46,7 +46,7 @@ export function startDebug(read: () => { mood: Mood; activity: string }): void {
       line(change ? `Δ ${moved || 'nada'}` : 'Δ —', 'change'),
       line(change?.why ? `  ${change.why}` : '', 'why'),
       line(`${timing} · ${activities[activity] ?? activity}`),
-      line(`img ${last.picture ?? '—'} · cor ${last.color ?? 'dourado'}`),
+      line(`img ${last.picture ?? '—'} · cor ${last.color ?? 'original'}`),
     );
   };
   render();

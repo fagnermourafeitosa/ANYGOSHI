@@ -4,9 +4,9 @@
 
 <p align="center"><img src="docs/images/carinho.gif" width="320" alt="Anygoshi acompanha uma faísca com os olhos e sorri quando recebe carinho"></p>
 
-Chegue perto e ele levanta os olhos. Se você ficar em silêncio, ele se espreguiça e, depois de um tempo, cochila. Quando vocês conversam, as mesmas 4.200 partículas douradas que formam o corpo podem virar aquilo que ele está descrevendo.
+Chegue perto e ele levanta os olhos. Se você ficar em silêncio, ele se espreguiça e, depois de um tempo, cochila. Quando vocês conversam, as mesmas 4.200 partículas coloridas que formam o corpo podem virar aquilo que ele está descrevendo.
 
-<p align="center"><img src="docs/images/speaking.png" width="235" alt="Anygoshi falando"> <img src="docs/images/internet.png" width="235" alt="Torre Eiffel em partículas douradas"> <img src="docs/images/paste.png" width="235" alt="Retrato de um cachorro feito de luz"></p>
+<p align="center"><img src="docs/images/speaking.png" width="235" alt="Anygoshi falando"> <img src="docs/images/internet.png" width="235" alt="Torre Eiffel em partículas"> <img src="docs/images/paste.png" width="235" alt="Retrato de um cachorro feito de luz"></p>
 
 O que acontece entre uma fala e outra é parte da conversa. O Anygoshi guarda lembranças, muda de humor e aprende movimentos. Quando um gesto conhecido serve, ele o repete com outra intensidade ou direção. Quando precisa de um movimento novo, o Claude pode escrever o código da animação na hora. O Mac executa esse código em um ambiente isolado e faz o corpo acompanhar a voz.
 
@@ -109,7 +109,7 @@ Para encerrar, use Ctrl+C no terminal ou Sair no ícone do Dock.
 
 **O que fica no Mac.** Quatro contagens por período do dia registram carinho à esquerda ou à direita, ritmos e faíscas pegas. Cada nova interação dá menos peso às antigas. O SQLite guarda esses números entre sessões. O caminho do cursor e os intervalos das batidas são descartados. O aprendizado dessas preferências dispensa o Claude.
 
-<img src="docs/images/being.png" width="240" alt="O bichinho parado: uma teia de partículas douradas com dois olhos">
+<img src="docs/images/being.png" width="240" alt="O bichinho parado: uma teia de partículas com dois olhos">
 
 A forma de casa: uma teia de partículas com dois olhos. Ele pisca num ritmo calibrado, olha em volta, procura seu rosto quando abre e faz contato visual. Parado, na maior parte do tempo não faz nada; de vez em quando faz algo sozinho, e se você o interrompe ele reage e conta ao Claude o que estava fazendo.
 
@@ -254,16 +254,16 @@ Durante o foco ele não responde a nada e não chama o Claude; só ouve comandos
 
 <img src="docs/images/photo.png" width="260" alt="Foto do dono tirada pela câmera, formada em partículas">
 
-"Tira uma foto minha" (ou "faz uma selfie", "bate um retrato", "me fotografa") tira uma foto pela câmera. O Claude vê a foto com o que você disse e responde, com uma piada leve quando cabe. A foto aparece em partículas enquanto ele fala, recortada na cabeça e nos ombros e com o contraste tirado do rosto, para os traços aparecerem. Ela também vai para a galeria. A foto não fica no histórico da conversa, só o que ele disse sobre ela.
+"Tira uma foto minha" (ou "faz uma selfie", "bate um retrato", "me fotografa") tira uma foto pela câmera. O Claude vê a foto com o que você disse e responde, com uma piada leve quando cabe. A foto aparece em partículas enquanto ele fala, recortada na cabeça e nos ombros e com o contraste tirado do rosto, para os traços aparecerem mesmo contra a luz. O desenho não é o que ele usa para te reconhecer: disso só fica a assinatura numérica do rosto. Ela também vai para a galeria. A foto não fica no histórico da conversa, só o que ele disse sobre ela.
 
 ### Galeria
 
 <img src="docs/images/paste.png" width="240" alt="Uma imagem colada formada em partículas">
 
-Fotos guardadas por nome, já recortadas, para aparecerem na hora. Tudo local, sem o Claude.
+Fotos guardadas por nome, já recortadas, para aparecerem na hora. O que está guardado aparece sem o Claude.
 - **Guardar:** cole uma imagem (⌘V). Ele mostra e pergunta "Quem é?". A próxima fala é o nome ("é a Marta"). "Ninguém" ou "esquece" desistem. Perguntas e outros comandos não viram nome, e a imagem espera o nome por 3 minutos.
 - **Mostrar:** "mostra foto da Marta", "mostra imagem de Marta" ou só "mostra a Marta". "Mostra minha foto" traz a sua.
-- **Nome que não tem:** um nome com maiúscula que não está guardado ("mostra a Carla") é respondido ali mesmo. Se for parecido com um nome guardado, ele mostra esse e diz o nome ("Achei: Marta"). Um pedido de coisa ("mostra um gato") vai para o Claude, que busca a imagem.
+- **Nome que não tem:** um nome com maiúscula que não está guardado ("mostra a Carla") vai para o Claude. Se for alguém público, ele busca a foto na internet, vira a pessoa e fica assim até a próxima conversa; se for alguém que ele não conhece, pede que você cole uma foto. Com "Só recursos locais", responde que não tem. Se for parecido com um nome guardado, ele mostra esse e diz o nome ("Achei: Marta"). Um pedido de coisa ("mostra um gato") vai para o Claude, que busca a imagem.
 - **Listar:** "quem você conhece?" ou "de quem você tem foto?".
 
 Nomes curtos precisam bater exato; nomes longos aceitam um pequeno erro de transcrição.
@@ -273,6 +273,8 @@ Nomes curtos precisam bater exato; nomes longos aceitam um pequeno erro de trans
 <p><img src="docs/images/clock.png" width="240" alt="O relógio em partículas"> <img src="docs/images/text.png" width="240" alt="Um texto colado em partículas"></p>
 
 <img src="docs/images/anygoshi.gif" width="240" alt="O bichinho se transforma em relógio e texto">
+
+**Cores.** O corpo, o relógio, os textos e o anel do pomodoro têm várias cores, que passeiam devagar pela tela. Os olhos ficam claros, para se destacarem. Fotos, imagens da web e o céu do clima aparecem com as próprias cores. "Fica azul" deixa o corpo todo de uma cor só, olhos também, e "volta ao normal" traz todas de volta.
 
 Além do corpo, as partículas formam o relógio (Esc ou "vira relógio"), um texto colado (⌘V), a silhueta de uma imagem colada, com os tons dela, e um retrato com expressões (⇧⌘P). Sobre uma foto, a figura respira e se inclina na direção do cursor.
 
@@ -359,7 +361,7 @@ A camada de entrada traduz eventos do desktop em métodos de ativação, toque e
 3. **Forma** (`particles/shape.ts`): um campo de distância (SDF) da máscara dá, para cada pixel, a profundidade dentro da forma e a normal. Com fotos, `photo-tone.ts` extrai o tom de cada pixel para que a densidade e o brilho das partículas reproduzam a imagem.
 4. **Enxame** (`particles/swarm.ts`): cada partícula segue o contorno da forma, puxada para dentro pela SDF, com ruído simplex por cima. Em ciclos de 10–17 s cada uma sai da forma, vagueia e volta para outro ponto. Ao trocar de conteúdo, `matchTargets` divide o espaço recursivamente para que cada partícula viaje para um destino próximo. `separation.ts` impede aglomeração com um grid espacial.
 5. **Presença** (`particles/presence.ts`): só em fotos, a figura respira e se inclina na direção do cursor.
-6. **Desenho** (`particles/render.ts`): círculos com brilho e cor da paleta, a 60 passos de simulação por segundo.
+6. **Desenho** (`particles/render.ts`): círculos com brilho e a cor da imagem ou do campo de cores (`particles/color.ts`), a 60 passos de simulação por segundo.
 
 ### Processos
 
@@ -402,8 +404,8 @@ Um turno de conversa:
 **Animações escritas pelo Claude.** Uma animação é um trecho de código que move pontos ou o corpo inteiro. Roda num worker sem DOM e sem rede (`renderer/animation-worker.ts`); código que dá erro ou demora é descartado. As junções entre animações são suavizadas por uma mola (`animation-blend.ts`), para o corpo ter peso. As animações que ele escreveu ficam guardadas e voltam como repertório.
 
 **Transformação.** Durante a fala, as partículas podem deixar o corpo e formar outra coisa, e voltam ao corpo quando o áudio termina:
-- **Emoji:** para ideias genéricas (um gato, chuva, uma lua). É desenhado com a fonte de emoji do Mac, e as cores viram luz.
-- **Imagem:** para coisas específicas do mundo real (a Torre Eiffel, um Fusca, uma pessoa pública). O Claude dá a URL do artigo da Wikipédia, que ele acerta bem mais que URLs de imagem inventadas. O main baixa a foto principal do artigo em memória ([`src/image-fetch.ts`](src/image-fetch.ts): só HTTPS para hosts públicos, só tipos de imagem, até 10 MB, 8 s de limite). O renderer recorta o assunto com o U²-Net, o mesmo das fotos coladas. Se a imagem falhar, entra o emoji de reserva da resposta; sem ele, o corpo.
+- **Emoji:** para ideias genéricas (um gato, chuva, uma lua). É desenhado com a fonte de emoji do Mac, e as partículas ficam com as cores dele.
+- **Imagem:** para coisas específicas do mundo real (a Torre Eiffel, um Fusca, uma pessoa pública). O Claude dá a URL do artigo da Wikipédia, que ele acerta bem mais que URLs de imagem inventadas. O main baixa a foto principal do artigo em memória ([`src/image-fetch.ts`](src/image-fetch.ts): só HTTPS para hosts públicos, só tipos de imagem, até 10 MB, 8 s de limite). O renderer recorta o assunto com o U²-Net, o mesmo das fotos coladas. Se é o retrato de uma pessoa só, enquadra e ilumina o rosto como na sua foto. Quando o endereço não serve (uma lista de homônimos, por exemplo), ele procura na Wikipédia um artigo com aquele nome exato e, por último, no Openverse. Se a imagem falhar, entra o emoji de reserva da resposta; sem ele, o corpo.
 
 O contexto segue algumas regras para limitar o consumo.
 - O prompt fixo envia o catálogo de movimentos. O código da biblioteca e as conversas de demonstração ficam no Mac. O aplicativo solicita cache e registra o uso informado pela API.
@@ -422,7 +424,7 @@ Um SQLite em `~/Library/Application Support/anygoshi/memory.sqlite` (`src/memory
 
 ### Companhia, por dentro
 
-A câmera só procura rostos (o detector do macOS, a poucos quadros por segundo; no tablet, cujo navegador não tem detector, uma cópia de até 320 px vai pelo cabo e o Mac procura com o [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), MIT, 230 KB, em `vendor/yunet/`); nenhuma imagem é guardada nem vai para o Claude, a não ser as fotos descritas acima. Para saber se é o dono, um recorte de 112 px, alinhado pelos olhos e pela boca, vira 128 números no [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0, 38,7 MB, baixado no primeiro build para `vendor/sface/`). O SQLite guarda só esses números do dono, nunca a foto, e nada de outras pessoas. A média de algumas comparações decide: a partir de 0,40 é o dono, abaixo de 0,28, sem nenhuma comparação acima de 0,40, é outra pessoa (virado de lado, o próprio dono pontua baixo), e no meio ele não afirma nada (`src/company/who.ts`). Com `DEBUG=1`, o terminal mostra cada semelhança, para calibrar. Um rosto com pelo menos 12% da largura do quadro conta como presença depois de 1,2 s. A saudade cresce com o tempo longe e com quão próximos vocês estão (`src/company/`), e o corpo mostra isso. Voltar depois de 30 min é um reencontro.
+A câmera só procura rostos (o detector do macOS, a poucos quadros por segundo; quando ele não acha ninguém, como contra a luz, o YuNet procura também, a cada quadro se alguém estava ali há pouco e uma vez por segundo com a sala vazia; no tablet, cujo navegador não tem detector, uma cópia de até 320 px vai pelo cabo e o Mac procura com o [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), MIT, 230 KB, em `vendor/yunet/`); nenhuma imagem é guardada nem vai para o Claude, a não ser as fotos descritas acima. Para saber se é o dono, um recorte de 112 px, alinhado pelos olhos e pela boca, vira 128 números no [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0, 38,7 MB, baixado no primeiro build para `vendor/sface/`). O SQLite guarda só esses números do dono, nunca a foto, e nada de outras pessoas. A média de algumas comparações decide: a partir de 0,40 é o dono, abaixo de 0,28, sem nenhuma comparação acima de 0,40, é outra pessoa (virado de lado, o próprio dono pontua baixo), e no meio ele não afirma nada (`src/company/who.ts`). Com `DEBUG=1`, o terminal mostra cada semelhança, para calibrar. Um rosto com pelo menos 12% da largura do quadro conta como presença depois de 1,2 s. A saudade cresce com o tempo longe e com quão próximos vocês estão (`src/company/`), e o corpo mostra isso. Voltar depois de 30 min é um reencontro.
 
 **A vontade** (`src/company/wants.ts`) nasce no resumo da conversa, já com a pergunta, o palpite, a imagem e as palavras que chegam perto dela. Por isso não custa chamada extra, e as tentativas não mudam conforme a reação à anterior. O Mac decide a hora. A resposta do Claude diz, em `remember`, se ela foi satisfeita (`got:`), adiada (`later:`) ou encerrada (`stop:`). O registro fica separado dos fatos (`company:want`), e o resumo recebe as últimas 12 para não repetir. A conversa agora se encerra sozinha após 30 min de silêncio, para a vontade estar pronta no reencontro.
 

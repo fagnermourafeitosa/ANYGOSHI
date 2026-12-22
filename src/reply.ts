@@ -75,7 +75,7 @@ const replySchema = z.object({
   // Before the moments, so the voice and the picture can start while the moments are written.
   image_url: z.string().describe('For the image form: a page or image URL you are sure exists, best a Wikipedia article. Empty when unsure or not needed.'),
   image_search: z.string().describe('For the image form: 2 to 5 English words naming the subject, to search open image collections. Required when any moment is image, since an image moment without it shows nothing. Empty otherwise.'),
-  color: z.string().describe('New body color as #rrggbb, only when the owner asks for a color. Empty keeps the current one.'),
+  color: z.string().describe('New body color as #rrggbb, or "original" for the many colors you were made with. Only when the owner asks for a color. Empty keeps the current one.'),
   moments: z.array(z.object({
     intent: z.string().describe('Written first: what you feel here and how a person or animal would show it with the body, in one short sentence.'),
     at_word: z.number().int().describe('Index of the word in speech where this moment starts, counting from 0, splitting on spaces.'),
@@ -270,7 +270,7 @@ export function createConversation(self: Self, dev?: DevMode, remembering?: Reme
         remembering.remind(transcript),
         wanting,
       ].filter(Boolean).map(note => `${note}\n`).join('') : '';
-      const words = `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ', your original gold' : ''}]\n${remembered}${before ? `[before the owner spoke: ${before}]\n` : ''}${transcript}`;
+      const words = `[${clock.format(new Date())}]\n[your mood now: ${mood.describe()}]\n[your color now: ${color}${color === defaultColor ? ': the many colors you were made with' : ''}]\n${remembered}${before ? `[before the owner spoke: ${before}]\n` : ''}${transcript}`;
       const context = continuity ? '[recent dialogue for context]\n' + continuity + '\n[current turn]\n' + words : words;
       const turn: Anthropic.Beta.BetaMessageParam = {
         role: 'user',

@@ -13,7 +13,8 @@ try {
   writeFileSync(join(dir, 'gallery/1.png'), 'x');
   const items = [{ name: 'Marta', plain: 'marta', file: '1.png', bounds: { x: 0, y: 0, width: 1, height: 1 }, aspectRatio: 1, at: 1 }];
   const said = [];
-  const addons = createAddons({ say: text => said.push(text), show() {}, load: key => key === 'addon:gallery:items' ? items : undefined, save() {}, present: () => true, locate: async () => undefined, online: () => true, folder: name => join(dir, name) });
+  let online = true;
+  const addons = createAddons({ say: text => said.push(text), show() {}, load: key => key === 'addon:gallery:items' ? items : undefined, save() {}, present: () => true, locate: async () => undefined, online: () => online, folder: name => join(dir, name) });
 
   // Only asking for a photo takes one.
   for (const text of ['Tira uma foto minha', 'Faz uma selfie', 'Bate um retrato meu', 'Me fotografa']) assert.ok(addons.hear(text)?.look, text);
@@ -25,17 +26,23 @@ try {
   assert.equal(addons.hear('Para o timer').say, 'Cancelado: tirar o pão.');
   assert.equal(addons.hear('Para o timer').missed, true);
 
-  // A name close to a kept one is that one misheard, a word goes to Claude, and another name is answered here.
+  // A name close to a kept one is that one misheard, a word goes to Claude, and so does another name, unless nothing may leave the Mac.
   for (const text of ['Mostra a Marca', 'Mostre a Marca pra mim']) {
     assert.equal(addons.hear(text).form.label, 'Marta', text);
     assert.equal(addons.hear(text).say, 'Achei: Marta.');
   }
   assert.equal(addons.hear('Mostra a marca'), undefined);
+  assert.equal(addons.hear('Mostra a Paula, por favor'), undefined);
+  online = false;
   assert.match(addons.hear('Mostra a Paula, por favor').say, /foto de Paula\./);
+  online = true;
 
   // Claude's rewording: the picture comes back, and only failures are said.
   assert.equal(addons.run('mostra foto de Marta').form.label, 'Marta');
   assert.equal(addons.run('mostra foto de Marca').form.label, 'Marta');
+  assert.deepEqual(said, []);
+  // A person the reply already shows from the web is not called missing.
+  assert.deepEqual(addons.run('mostra foto de Paula', true), {});
   assert.deepEqual(said, []);
   addons.run('cancela o timer');
   addons.run('faz um café');

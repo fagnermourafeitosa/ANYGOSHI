@@ -6,6 +6,7 @@ import type { Mood } from '../mood';
 import { Activity, Being, SeenFace } from './being';
 import { Content } from './particles/composition';
 import { Foreground, prepareForeground } from './particles/foreground';
+import { pictureForeground } from './photo-framing';
 import type { AnygoshiTriggers, SurfacePoint } from '../triggers';
 import { SurfaceInput } from './surface-input';
 import type { Trigger, TriggerDetail } from './reactions/reaction';
@@ -80,6 +81,7 @@ export class Display implements AnygoshiTriggers {
       this.being.stay();
     } else if (!this.beingVisible) {
       this.being.stopAnimations();
+      this.swarm.release();
       this.being.enter();
     }
     this.beingVisible = true;
@@ -147,7 +149,7 @@ export class Display implements AnygoshiTriggers {
     try {
       bitmap = await createImageBitmap(image);
       if (current !== this.revision) return undefined;
-      const foreground = await prepareForeground(bitmap);
+      const foreground = await pictureForeground(bitmap);
       if (foreground && current === this.revision && this.show(foreground, 'Imagem')) return foreground;
     } catch (error) {
       console.warn('Falha ao compor a imagem.', error);
