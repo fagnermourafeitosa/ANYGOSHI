@@ -39,7 +39,7 @@ export async function pictureForeground(image: ImageBitmap): Promise<Foreground 
  * found or, with `leading`, when the picture is not about one person's face.
  */
 export async function framePortrait(photo: HTMLCanvasElement, leading = false): Promise<Foreground | undefined> {
-  const faces = await findFaces(photo, photo.width, photo.height, true);
+  const faces = await findFaces(photo, photo.width, photo.height);
   if (leading && (faces.length !== 1 || faces[0].boundingBox.height < photo.height * leadingFace)) return undefined;
   const face = faces.reduce<FoundFace['boundingBox'] | undefined>(
     (best, { boundingBox }) => !best || boundingBox.width > best.width ? boundingBox : best, undefined);

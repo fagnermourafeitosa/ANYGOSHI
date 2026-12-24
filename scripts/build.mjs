@@ -1,8 +1,6 @@
 // Builds everything into dist/:
 //   main.js, preload.js, segment-worker.js   main process (Node, CommonJS)
 //   renderer/                                 page, bundle, animation worker, styles, font, audio worklet
-//   anygoshi-voice                            native speech helper (macOS only)
-//   anygoshi-where.app                        native location helper (macOS only)
 // and downloads the Pocket TTS voice binary into vendor/pocket-tts/ when missing.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -21,7 +19,7 @@ const pocketTts = {
 };
 
 // From the OpenCV Zoo: SFace (Apache 2.0) tells the owner's face from others, and
-// YuNet (MIT) finds faces for a tablet, whose browser cannot.
+// YuNet (MIT) finds faces.
 const zoo = 'https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models';
 const models = [
   {
@@ -72,7 +70,7 @@ await build({
   packages: 'external',
   platform: 'node',
   format: 'cjs',
-  loader: { '.md': 'text', '.applescript': 'text' },
+  loader: { '.md': 'text' },
 });
 
 await build({
@@ -96,25 +94,6 @@ await copyFile('src/renderer/mic-worklet.js', 'dist/renderer/mic-worklet.js');
 await mkdir('dist/renderer/icons', { recursive: true });
 for (const size of [192, 512]) await copyFile(`assets/icons/icon-${size}.png`, `dist/renderer/icons/icon-${size}.png`);
 
-// SpeechAnalyzer and Foundation Models need the macOS 26 SDK.
-if (process.platform === 'darwin') {
-  const architecture = process.arch === 'arm64' ? 'arm64' : 'x86_64';
-  const swift = spawnSync('swiftc', [
-    '-target', `${architecture}-apple-macosx26.0`,
-    '-O', 'src/native/voice.swift', '-o', 'dist/anygoshi-voice',
-  ], { stdio: 'inherit' });
-  if (swift.error) throw swift.error;
-  if (swift.status !== 0) process.exit(swift.status ?? 1);
-
-  // The location helper is a small app: macOS asks the owner in its name.
-  const where = 'dist/anygoshi-where.app/Contents';
-  await mkdir(`${where}/MacOS`, { recursive: true });
-  await copyFile('src/native/where.plist', `${where}/Info.plist`);
-  const built = spawnSync('swiftc', [
-    '-target', `${architecture}-apple-macosx14.0`,
-    '-O', 'src/native/where.swift', '-o', `${where}/MacOS/anygoshi-where`,
-  ], { stdio: 'inherit' });
-  if (built.status !== 0) process.exit(built.status ?? 1);
-  const signed = spawnSync('codesign', ['--force', '--sign', '-', 'dist/anygoshi-where.app'], { stdio: 'inherit' });
-  if (signed.status !== 0) process.exit(signed.status ?? 1);
+if (!existsSync('vendor/whisper/build/bin/whisper-cli')) {
+  console.warn('Sem o Whisper ele não entende a voz. Instale com: bash scripts/whisper.sh');
 }

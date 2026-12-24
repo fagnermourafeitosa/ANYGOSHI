@@ -4,7 +4,7 @@ import { rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const out = 'dist/check-wants.cjs';
 try {
-  await build({ stdin: { contents: "export * from './src/company/wants'; export { outcomeIn } from './src/memory/consolidate'; export { openMemory } from './src/memory/store'; export { createLife } from './src/memory/life';", resolveDir: process.cwd() }, bundle: true, platform: 'node', packages: 'external', loader: { '.md': 'text', '.applescript': 'text' }, outfile: out });
+  await build({ stdin: { contents: "export * from './src/company/wants'; export { outcomeIn } from './src/memory/consolidate'; export { openMemory } from './src/memory/store'; export { createLife } from './src/memory/life';", resolveDir: process.cwd() }, bundle: true, platform: 'node', packages: 'external', loader: { '.md': 'text' }, outfile: out });
   const { createWants, outcomeIn, openMemory, createLife } = createRequire(import.meta.url)('../' + out);
   const hour = 3_600_000;
   const born = { want: 'to know which instrument they chose.', because: 'they spoke of learning one', ask: 'Já escolheu o instrumento?', guess: 'Eu acho que vai ser violino.', picture: 'acoustic guitar', near: 'violão, música, aulas' };

@@ -72,7 +72,7 @@ const keywords = (text: string) => flatten(text).split(/[^\p{L}\p{N}]+/u).filter
 
 export const reminders: AddonModule = {
   name: 'reminders',
-  can: 'Reminds the owner out loud, once, after some time or at a date and hour, with a message; also lists and cancels reminders. Use this, and not the agenda, when they want to be reminded or told. Work out the day and hour from what they said. Wording: "me avisa em <duration> para <message>", "me lembra <day> às <hour> de <message>" with the day as "hoje", "amanhã", a weekday or "dia <number> de <month>" and the hour with "da manhã", "da tarde" or "da noite", "quais são os lembretes", "cancela o lembrete de <message>", "cancela todos os lembretes".',
+  can: 'Reminds the owner out loud, once, after some time or at a date and hour, with a message; also lists and cancels reminders. There is no calendar or agenda: whatever they want put down for a day or an hour is a reminder too, so set it with the command and say you will remind them, and the same to take one away. Work out the day and hour from what they said. Wording: "me avisa em <duration> para <message>", "me lembra <day> às <hour> de <message>" with the day as "hoje", "amanhã", a weekday or "dia <number> de <month>" and the hour with "da manhã", "da tarde" or "da noite", "quais são os lembretes", "cancela o lembrete de <message>", "cancela todos os lembretes".',
   create(host: AddonHost): Addon {
     const stored = host.load<unknown>('items');
     let items: Reminder[] = (Array.isArray(stored) ? stored : []).filter((item): item is Reminder =>

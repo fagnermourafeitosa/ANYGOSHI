@@ -3,7 +3,7 @@
 /** Side of the aligned face crop the recognizer reads, in pixels. */
 export const faceSize = 112;
 
-/** Longest side of the picture the Mac looks for faces in, when the body's browser cannot. */
+/** Longest side of the picture faces are looked for in. */
 export const finderSide = 320;
 
 export interface Landmark { type: string; locations: { x: number; y: number }[] }

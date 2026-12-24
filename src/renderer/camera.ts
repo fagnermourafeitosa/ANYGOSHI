@@ -13,10 +13,9 @@ import type { Foreground } from './particles/foreground';
 import { framePortrait } from './photo-framing';
 
 const intervalMs = 150;
-// When the browser sees no face, the Mac looks too: on every sample while someone was
-// just there, and only now and then in an empty room, to spare the processor.
+// An empty room is looked at less often, to spare the processor.
 const justSeenMs = 3_000;
-const emptyLookMs = 900;
+const emptyIntervalMs = 400;
 // A camera that did not open is tried again: the screen may only just be reaching the Mac.
 const retryMs = 1_500;
 const failuresToTell = 3;
@@ -157,16 +156,12 @@ async function watchFace(signal: AbortSignal, onFace: OnFace, onSight: (sight: S
   const { video } = await openVideo(signal, { width: 640, height: 480, frameRate: 15 });
   let timer: number | undefined;
   let seenAt = -Infinity;
-  let lookedAt = -Infinity;
   signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true });
   async function detect(): Promise<void> {
     if (signal.aborted) return;
     if (focused() && video.videoWidth) {
       try {
-        const started = performance.now();
-        const thorough = started - seenAt < justSeenMs || started - lookedAt >= emptyLookMs;
-        if (thorough) lookedAt = started;
-        const faces = await findFaces(video, video.videoWidth, video.videoHeight, thorough);
+        const faces = await findFaces(video, video.videoWidth, video.videoHeight);
         if (signal.aborted || !focused()) return;
         const now = performance.now();
         if (faces.length) seenAt = now;
@@ -202,7 +197,8 @@ async function watchFace(signal: AbortSignal, onFace: OnFace, onSight: (sight: S
         if (!signal.aborted) console.warn('Falha ao procurar o rosto.', error);
       }
     }
-    if (!signal.aborted) timer = window.setTimeout(() => void detect(), intervalMs);
+    const pause = performance.now() - seenAt < justSeenMs ? intervalMs : emptyIntervalMs;
+    if (!signal.aborted) timer = window.setTimeout(() => void detect(), pause);
   }
   void detect();
 }

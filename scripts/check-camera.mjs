@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 const { outputFiles } = await build({entryPoints:['src/renderer/camera.ts'],bundle:true,write:false,format:'esm'});
 const { bindCamera, learnFace, takePhoto } = await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 let focused=false, opens=0, active=0, release;
-globalThis.FaceDetector=class { async detect(){return [];} };
-globalThis.window=Object.assign(new EventTarget(),{setTimeout,clearTimeout,FaceDetector,anygoshi:{requestCamera:async()=>true}});
+globalThis.window=Object.assign(new EventTarget(),{setTimeout,clearTimeout,anygoshi:{requestCamera:async()=>true}});
 globalThis.document=Object.assign(new EventTarget(),{hidden:false,hasFocus:()=>focused,createElement:()=>({play:async()=>{}})});
 Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{
   opens++;

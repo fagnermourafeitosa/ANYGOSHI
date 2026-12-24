@@ -135,7 +135,7 @@ export const weatherAddon: AddonModule = {
           return { say: `${capital(asked.town.before)} ${found.name}, ${say[0].toLowerCase()}${say.slice(1)}`, sky, tells: true };
         }
         const place = await host.locate();
-        if (!place) return { say: 'Não sei onde a gente está. Me deixa usar a localização e pergunta de novo.', missed: true };
+        if (!place) return { say: 'Não sei onde a gente está. Só descubro pelo tablet, com a localização liberada.', missed: true };
         return { ...tellWeather(asked, await forecastFor(place)), tells: true };
       } catch (error) {
         console.warn('Falha ao buscar a previsão.', error);

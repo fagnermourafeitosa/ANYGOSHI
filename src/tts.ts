@@ -1,16 +1,14 @@
 // Anygoshi's voice: Kyutai Pocket TTS with its Portuguese voice "rafael", running
 // locally. The official binary runs as a small HTTP server on localhost so the
-// model stays loaded between replies. Falls back to macOS `say` when the binary
-// is missing or the server fails.
+// model stays loaded between replies. Kokoro is the other voice; each stands in
+// for the other when it is missing or fails.
 import { ChildProcess, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { app } from 'electron';
-import { kokoro, available as hasKokoro } from './kokoro';
+import { available as hasKokoro, kokoro } from './kokoro';
 import { meter } from './usage';
-import { sayToWav } from './native-voice';
-import { Pace, paces } from './voice';
 
 // Downloaded by scripts/build.mjs; kept out of git.
 const binary = join(app.getAppPath(), 'vendor', 'pocket-tts', 'pocket-tts-3.3.0-aarch64-apple-darwin', 'pocket-tts');
@@ -119,29 +117,26 @@ async function pocketToWav(text: string, signal: AbortSignal): Promise<Buffer> {
   return sealWav(Buffer.from(await response.arrayBuffer()));
 }
 
-/**
- * Renders the reply's speech as WAV bytes for the renderer to play. Pocket TTS
- * has no speed control, so the pace only applies to the fallback voice.
- */
-export async function synthesize(text: unknown, pace: unknown, signal: AbortSignal): Promise<Buffer> {
+/** Renders the reply's speech as WAV bytes for the renderer to play. */
+export async function synthesize(text: unknown, signal: AbortSignal): Promise<Buffer> {
   if (typeof text !== 'string' || !text.trim()) throw new Error('Não foi possível falar a resposta.');
   const speech = text.trim().slice(0, 600);
-  const settings = meter.settings();
-  if (settings.voice !== 'pocket' && settings.voice !== 'system' && hasKokoro()) {
+  const { voice, offline } = meter.settings();
+  const withKokoro = () => kokoro(speech, voice === 'pocket' ? 'alex' : voice, signal);
+  const withPocket = () => pocketToWav(speech, signal);
+  const voices = [
+    ...(hasKokoro() ? [{ name: 'Kokoro', speak: withKokoro }] : []),
+    ...(voiceAvailable() ? [{ name: 'Pocket TTS', speak: withPocket }] : []),
+  ];
+  // Pocket TTS may fetch its weights, so without the network Kokoro goes first.
+  if (voice === 'pocket' && !offline) voices.reverse();
+  for (const { name, speak } of voices) {
     try {
-      return await kokoro(speech, settings.voice, signal);
-    } catch {
-      signal.throwIfAborted();
-      console.warn('Kokoro indisponível. Usando a voz do sistema.');
-    }
-  }
-  if (voiceAvailable() && settings.voice === 'pocket' && !settings.offline) {
-    try {
-      return await pocketToWav(speech, signal);
+      return await speak();
     } catch (error) {
-      if (signal.aborted) throw error;
-      console.warn('Pocket TTS falhou; usando a voz do sistema.', error);
+      signal.throwIfAborted();
+      console.warn(`${name} falhou.`, error);
     }
   }
-  return sayToWav(speech, paces.includes(pace as Pace) ? pace as Pace : 'natural', signal);
+  throw new Error('Nenhuma voz disponível.');
 }

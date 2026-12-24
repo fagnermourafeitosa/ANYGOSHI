@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 const out = 'dist/check-owner.cjs';
 await build({
   stdin: { contents: ['company/owner','company/who','face','face-finder','memory/store','memory/life','renderer/company/identity','renderer/company/opening','renderer/face-crop','renderer/reactions'].map(m => `export * from './src/${m}';`).join('\n'), resolveDir: process.cwd() },
-  bundle: true, platform: 'node', packages: 'external', loader: { '.md': 'text', '.applescript': 'text' }, outfile: out,
+  bundle: true, platform: 'node', packages: 'external', loader: { '.md': 'text' }, outfile: out,
 });
 try {
   const { asksToLook, createLife, createOwner, nameFrom, createFaceReader, createFaceFinder, unit, similarity, openMemory, Identity, Opening, alignment, reactions } = createRequire(import.meta.url)('../' + out);

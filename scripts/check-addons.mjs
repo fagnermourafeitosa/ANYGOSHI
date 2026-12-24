@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const out = 'dist/check-addons.cjs';
 const dir = mkdtempSync(join(tmpdir(), 'anygoshi-test-'));
 try {
-  await build({ stdin: { contents: "export * from './src/addons'; export { sayTime } from './src/addons/clock';", resolveDir: process.cwd() }, bundle: true, platform: 'node', packages: 'external', loader: { '.applescript': 'text' }, outfile: out });
+  await build({ stdin: { contents: "export * from './src/addons'; export { sayTime } from './src/addons/clock';", resolveDir: process.cwd() }, bundle: true, platform: 'node', packages: 'external', outfile: out });
   const { createAddons, sayTime } = createRequire(import.meta.url)('../' + out);
   mkdirSync(join(dir, 'gallery'));
   writeFileSync(join(dir, 'gallery/1.png'), 'x');

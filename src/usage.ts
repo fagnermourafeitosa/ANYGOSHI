@@ -1,22 +1,27 @@
 type Store = { value(key: string): unknown; setValue(key: string, value: unknown): void };
 type Kind = 'chat' | 'dev' | 'summary';
+const voices = ['pocket', 'alex', 'dora', 'santa'] as const;
 export type Settings = {
-  offline: boolean; limit: number; wake: string; voice: 'pocket' | 'system' | 'alex' | 'dora' | 'santa';
-  recognition: 'apple' | 'whisper'; interrupt: boolean; camera: boolean;
+  offline: boolean; limit: number; wake: string; voice: typeof voices[number];
+  interrupt: boolean; camera: boolean;
 };
-const defaults: Settings = { offline: false, limit: 50, wake: '', voice: 'pocket', recognition: 'whisper', interrupt: false, camera: true };
+const defaults: Settings = { offline: false, limit: 50, wake: '', voice: 'pocket', interrupt: false, camera: true };
 export function validate(value: Settings): Settings {
-  const { offline, limit, wake, voice, recognition, interrupt, camera } = value;
+  const { offline, limit, wake, voice, interrupt, camera } = value;
   if (![offline, interrupt, camera].every(v => typeof v === 'boolean') ||
       !Number.isSafeInteger(limit) || limit < 0 || limit > 10000 ||
       typeof wake !== 'string' || wake.length > 40 || (wake.trim() && !/^[\p{L} ]+$/u.test(wake)) ||
-      !['pocket','system','alex','dora','santa'].includes(voice) || !['apple','whisper'].includes(recognition)) throw Error('Ajustes inválidos.');
-  return { offline, limit, wake: wake.trim(), voice, recognition, interrupt, camera };
+      !voices.includes(voice)) throw Error('Ajustes inválidos.');
+  return { offline, limit, wake: wake.trim(), voice, interrupt, camera };
 }
 export class LimitError extends Error {}
 type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
 export function createMeter(store: Store, defaultVoice: Settings['voice'] = 'pocket') {
-  const settings = () => validate({ ...defaults, voice: defaultVoice, ...store.value('preferences') as Partial<Settings> });
+  function settings(): Settings {
+    const saved = { ...defaults, voice: defaultVoice, ...store.value('preferences') as Partial<Settings> };
+    // A voice saved by an older version may be gone.
+    return validate({ ...saved, voice: voices.includes(saved.voice) ? saved.voice : defaultVoice });
+  }
   const day = () => new Date().toLocaleDateString('sv-SE');
   const empty = () => ({ date: day(), chat: 0, dev: 0, summary: 0, input: 0, output: 0, read: 0, write: 0 });
   function totals(date = day()) {
@@ -58,7 +63,7 @@ export function afterWake(text: string, wake: string): string | undefined {
   const clean = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const words = [...text.matchAll(/\p{L}+/gu)];
   const expected = clean(wake).split(/\s+/);
-  // Both local engines sometimes hear the product name with a Portuguese spelling.
+  // Whisper sometimes hears the product name with a Portuguese spelling.
   if (expected[0] === 'anygoshi' && /^(amigosi|amigoce|anigoshi|anigoxi)$/.test(clean(words[0]?.[0] ?? ''))) {
     expected[0] = clean(words[0][0]);
   }

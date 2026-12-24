@@ -72,9 +72,8 @@ export async function bindPreferences(apply: (settings: Settings) => void, onOwn
     const data = await api.preferences();
     const { settings } = data;
     for (const key of ['offline', 'camera', 'interrupt'] as const) field(key).checked = settings[key];
-    for (const key of ['limit', 'wake', 'voice', 'recognition'] as const) field(key).value = String(settings[key]);
+    for (const key of ['limit', 'wake', 'voice'] as const) field(key).value = String(settings[key]);
     dialog.querySelector<HTMLOptGroupElement>('optgroup')!.disabled = !data.kokoro;
-    dialog.querySelector<HTMLOptionElement>('option[value=whisper]')!.disabled = !data.whisper;
     const s = data.stats;
     dialog.querySelector('#usage')!.textContent =
       'Hoje · ' + (s.chat + s.dev + s.summary) + ' de ' + settings.limit + ' chamadas\n' +
@@ -93,7 +92,7 @@ export async function bindPreferences(apply: (settings: Settings) => void, onOwn
       const data = await api.saveSettings({
         offline: field('offline').checked, camera: field('camera').checked, interrupt: field('interrupt').checked,
         limit: field('limit').valueAsNumber, wake: field('wake').value,
-        recognition: field('recognition').value as Settings['recognition'], voice: field('voice').value as Settings['voice'],
+        voice: field('voice').value as Settings['voice'],
       });
       apply(data.settings);
       dialog.close();

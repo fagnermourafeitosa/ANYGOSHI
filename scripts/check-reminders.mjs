@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const out = 'dist/check-reminders.cjs';
 const hour = 3_600_000;
 try {
-  await build({ stdin: { contents: "export * from './src/addons'; export * from './src/addons/when'; export * from './src/addons/weather'; export { words } from './src/addons/words'; export * from './src/location';", resolveDir: process.cwd() }, bundle: true, platform: 'node', packages: 'external', loader: { '.applescript': 'text' }, outfile: out });
+  await build({ stdin: { contents: "export * from './src/addons'; export * from './src/addons/when'; export * from './src/addons/weather'; export { words } from './src/addons/words'; export * from './src/location';", resolveDir: process.cwd() }, bundle: true, platform: 'node', packages: 'external', outfile: out });
   const { createAddons, findWhen, sayWhen, askedWeather, tellWeather, words, createLocator } = createRequire(import.meta.url)('../' + out);
 
   // Monday, 21 December 2026, 19:30.
@@ -98,17 +98,18 @@ try {
   const lost = await many.addons.hear('Vai chover?').later;
   assert.match(lost.say, /localização/);
 
-  // Where it is: the screen first, then the Mac, and never more exact than a kilometer.
+  // Where it is: only the screen knows, and never more exact than a kilometer.
   const recife = { latitude: -8.05428, longitude: -34.8813 };
-  const mac = async () => ({ latitude: 1, longitude: 1 });
-  let locator = createLocator({ askScreen: () => { setTimeout(() => locator.answer(recife), 5); return true; }, mac });
+  let locator = createLocator({ askScreen: () => { setTimeout(() => locator.answer(recife), 5); return true; } });
   assert.deepEqual(await locator.locate(), { latitude: -8.05, longitude: -34.88 });
-  locator = createLocator({ askScreen: () => { setTimeout(() => locator.answer('unavailable'), 5); return true; }, mac });
-  assert.deepEqual(await locator.locate(), { latitude: 1, longitude: 1 });
-  locator = createLocator({ askScreen: () => true, screenMs: 20, mac });
-  assert.deepEqual(await locator.locate(), { latitude: 1, longitude: 1 });
+  locator = createLocator({ askScreen: () => { setTimeout(() => locator.answer('unavailable'), 5); return true; } });
+  assert.equal(await locator.locate(), undefined);
+  locator = createLocator({ askScreen: () => true, screenMs: 20 });
+  assert.equal(await locator.locate(), undefined);
+  // With no tablet there is nobody to ask.
+  assert.equal(await createLocator({}).locate(), undefined);
   // The owner takes long to allow it: this question goes unanswered, the next one is served.
-  locator = createLocator({ askScreen: () => { setTimeout(() => locator.answer('asking'), 5); return true; }, screenMs: 20, patienceMs: 60, mac });
+  locator = createLocator({ askScreen: () => { setTimeout(() => locator.answer('asking'), 5); return true; }, screenMs: 20, patienceMs: 60 });
   assert.equal(await locator.locate(), undefined);
   locator.answer(recife);
   assert.deepEqual(await locator.locate(), { latitude: -8.05, longitude: -34.88 });

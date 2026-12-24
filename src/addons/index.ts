@@ -3,7 +3,6 @@
 // reaches Claude. While an addon holds the conversation, only addons are heard.
 import { z } from 'zod';
 import type { Addon, AddonHost, AddonModule, Heard } from './addon';
-import { agenda } from './agenda';
 import { clock } from './clock';
 import { gallery } from './gallery';
 import { photo } from './photo';
@@ -15,16 +14,17 @@ import type { Place } from '../location';
 import type { Sky } from '../voice';
 
 /** Every addon, in the order they hear the owner. */
-export const addonModules: readonly AddonModule[] = [pomodoro, clock, weatherAddon, reminders, gallery, agenda, photo];
+export const addonModules: readonly AddonModule[] = [pomodoro, clock, weatherAddon, reminders, gallery, photo];
 
-/** The addons' fields of Claude's reply, as one object. */
-export const addonReplyField = z.object(Object.fromEntries(
-  addonModules.filter(module => module.reply).map(module => [module.name, module.reply!.field]),
-)).describe('Fields for your addons; see the addons section. Empty arrays and strings when not used.');
+const replying = addonModules.filter(module => module.reply);
+
+/** The addons' fields of Claude's reply, as one object; undefined while no addon has one. */
+export const addonReplyField = replying.length ? z.object(Object.fromEntries(
+  replying.map(module => [module.name, module.reply!.field]),
+)).describe('Fields for your addons; see the addons section. Empty arrays and strings when not used.') : undefined;
 
 /** What Claude must know about the addons, for the system prompt. */
-export const addonInstructions = addonModules
-  .filter(module => module.reply)
+export const addonInstructions = replying
   .map(module => `- ${module.name}: ${module.reply!.instructions}`)
   .join('\n');
 

@@ -8,7 +8,7 @@ Guia para quem mexe no Anygoshi, gente ou agente. O [README](README.md) descreve
 
 ## Estrutura
 
-O app é Electron com dois processos. O processo principal tem acesso ao sistema (Claude, SQLite, arquivos, câmera e microfone via macOS, Calendário). O renderer desenha as partículas e não tem Node: tudo o que ele pede passa pela bridge tipada.
+O app é Electron com dois processos. O processo principal tem acesso ao sistema (Claude, SQLite, arquivos, câmera e microfone). O renderer desenha as partículas e não tem Node: tudo o que ele pede passa pela bridge tipada.
 
 ```
 src/
@@ -26,11 +26,11 @@ src/
   memory/            memória longa em SQLite: store, resumo, lembrança, vida
   company/           saudade, reencontro, vontades e quem é o dono (lado do main)
   face.ts            assinatura de um rosto (SFace), no Mac
-  face-finder.ts     acha rostos (YuNet) para um corpo cujo navegador não acha, como o tablet
+  face-finder.ts     acha rostos (YuNet), na janela e no tablet
   addons/            habilidades pedidas pelo dono, uma pasta cada
-  tts.ts             voz local (Pocket TTS), com o say do macOS de reserva
-  native-voice.ts    transcrição pelo helper Swift (native/voice.swift)
-  location.ts        onde ele está: pergunta à tela (tablet) e depois ao Mac (native/where.swift)
+  tts.ts             voz local: Kokoro ou Pocket TTS, um de reserva do outro
+  transcribe.ts      transcrição local com o Whisper
+  location.ts        onde ele está: só o tablet sabe
   segment-worker.ts  recorte de fotos com U²-Net, fora da thread principal
   image-fetch.ts     baixa imagens da internet com limites de segurança
   renderer/
@@ -51,7 +51,7 @@ specs/               specs numeradas (modelo em 000-*)
 study/  STUDY_MERCH.md   pesquisa de referências (robôs e assistentes)
 .agents/skills/      skills de spec e grilling
 docs/images/         prints do README
-scripts/build.mjs    build (esbuild, assets, swiftc, download do Pocket TTS)
+scripts/build.mjs    build (esbuild, assets, download do Pocket TTS e dos modelos de rosto)
 ```
 
 Fora do git: `dist/`, `vendor/`, `node_modules/`, bancos e logs (veja `.gitignore`). Os dados do usuário ficam em `~/Library/Application Support/anygoshi/`: `memory.sqlite`, `addons/<nome>/` e `portraits/`.
@@ -124,7 +124,6 @@ Cada funcionalidade é um módulo com um contrato pequeno. Addons não se conhec
 - Do rosto do dono só fica a assinatura numérica, no SQLite. O rosto de outras pessoas é comparado e descartado.
 - Nas instruções ao Claude, ninguém é "he" ou "she" sem ter dito: use o nome, "the owner" ou "they".
 - Testes que chamam a API usam nomes fictícios, nunca os do dono.
-- Teste de agenda não escreve no Calendário real.
 - Nenhuma foto do dono sai do Mac fora da chamada ao Claude, e nenhum print com o rosto dele vai para o repositório sem ele autorizar (o da seção Foto do README foi autorizado).
 
 ### Personalidade antes de pedido
@@ -148,10 +147,10 @@ As melhorias seguem o que a pesquisa diz que mais importa para parecer vivo (olh
 ## Rodar e testar
 
 - `npm start` (ou `./start.sh`) faz o typecheck, o build e abre o app. `npx tsc --noEmit -p .` só checa tipos; `node scripts/build.mjs` só faz o build.
-- **Não faça build com o app aberto:** o build recria `dist/` e o helper de transcrição some por um instante; o turno que cair nisso falha. Feche, faça o build e abra de novo.
+- **Não faça build com o app aberto:** o build recria `dist/`, e o que o app lê dali some por um instante. Feche, faça o build e abra de novo.
 - O dono usa o app sem `DEBUG`: `./node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .`.
 - `ANYGOSHI_TEST_QUESTIONS="a|b"` troca a transcrição das próximas falas; com `--remote-debugging-port=9333`, dá para chamar `window.anygoshi.*` e tirar prints pelo protocolo do Chrome.
-- Lógica do main (addons, schema, memória) testa fora do Electron: um script com esbuild (`--loader:.md=text --loader:.applescript=text`) e `node`, com banco descartável.
+- Lógica do main (addons, schema, memória) testa fora do Electron: um script com esbuild (`--loader:.md=text`) e `node`, com banco descartável.
 - Dado de teste que caiu no banco real (galeria, fatos) é apagado depois.
 
 ## Git

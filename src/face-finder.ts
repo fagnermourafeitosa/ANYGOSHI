@@ -1,5 +1,5 @@
-// Finds faces in a small picture (YuNet), for a body whose browser cannot: Chrome on
-// Android has no FaceDetector. The picture is read here on the Mac and dropped.
+// Finds faces in a small picture (YuNet), for whatever body it has, a window or a
+// tablet. The picture is read here and dropped.
 import { existsSync } from 'node:fs';
 import { InferenceSession, Tensor } from 'onnxruntime-node';
 import { finderSide, type FoundFace } from './company/who';

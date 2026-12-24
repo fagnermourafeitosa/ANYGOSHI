@@ -12,7 +12,7 @@ await build({
       builder.onLoad({filter:/.*/,namespace:'mock'}, () => ({contents: 'export default class Client { beta = { messages: { stream: globalThis.mockStream } } }'}));
     },
   }],
-  bundle:true,platform:'node',packages:'external',loader:{'.md':'text','.applescript':'text'},outfile:out,
+  bundle:true,platform:'node',packages:'external',loader:{'.md':'text'},outfile:out,
 });
 try {
   const { SurfaceInput, Play, IdleLife, invitation, favorite, reinforce, readHabits, Touch, firefly, createConversation, createSelf, firstSentence, createMeter, configureMeter, afterWake, openMemory, createLife, sumUpEpisode, compactPrompt, exampleAnimations, VoiceListener } = createRequire(import.meta.url)('../'+out);

@@ -7,12 +7,12 @@ import { configureMeter, LimitError, meter, validate, afterWake } from './usage'
 import { available as hasKokoro } from './kokoro';
 import { games, readHabits, reinforce } from './habits';
 import { channels } from './ipc';
-import { transcribe, whisperAvailable } from './native-voice';
 import { portraitFiles, PortraitFrameId } from './portrait-frames';
 import { createDevJobs } from './dev-jobs';
 import { createDevTools } from './dev-tools';
 import { createConversation, createSelf, MissingKeyError } from './reply';
 import { createSegmenter } from './segmenter';
+import { transcribe, whisperAvailable } from './transcribe';
 import { stopVoice, synthesize, warmUpVoice } from './tts';
 import { createPrefetch } from './prefetch';
 import { inputSize } from './segmentation';
@@ -20,7 +20,7 @@ import type { VoiceTurn } from './voice';
 import { describeMood, type MoodChange, moodNames } from './mood';
 import { createLife, type Life } from './memory/life';
 import { createAddons } from './addons';
-import { createLocator, macPlace } from './location';
+import { createLocator } from './location';
 import { serveRemote } from './remote';
 import { createFaceReader } from './face';
 import { createFaceFinder } from './face-finder';
@@ -37,9 +37,6 @@ const debugPanelHeight = 92;
 // In debug the whole app is drawn five times bigger, as far as the screen allows,
 // so the panel and the body can be read up close.
 const debugZoom = 5;
-
-// Chromium's FaceDetector (backed by macOS Vision) lets the being look at the person.
-app.commandLine.appendSwitch('enable-blink-features', 'FaceDetector');
 
 const faces = createFaceReader(join(app.getAppPath(), 'vendor', 'sface', 'sface.onnx'));
 const finder = createFaceFinder(join(app.getAppPath(), 'vendor', 'yunet', 'yunet.onnx'));
@@ -144,14 +141,13 @@ function openDisplay(life: Life): void {
     },
   });
 
-  // Where it is: the tablet knows when it is the body; else, or failing that, the Mac.
+  // Where it is: only the tablet knows, when it is the body.
   const locator = createLocator({
     askScreen: remote && (() => {
       if (!remote.visible()) return false;
       send(channels.locate);
       return true;
     }),
-    mac: () => macPlace(join(__dirname, 'anygoshi-where.app')),
   });
   // A line said with no screen to say it is lost.
   let screenReady = false;
@@ -176,7 +172,7 @@ function openDisplay(life: Life): void {
 
   // The voice and picture of the reply being written, started before it is done.
   const prefetch = createPrefetch(
-    text => synthesize(text, 'natural', voice.signal),
+    text => synthesize(text, voice.signal),
     (url, search) => meter.settings().offline ? Promise.resolve(undefined) : fetchImage(url, search, voice.signal),
   );
 
@@ -190,6 +186,7 @@ function openDisplay(life: Life): void {
   async function converse(audio: unknown, dev: unknown, before: unknown): Promise<VoiceTurn> {
     prefetch.clear();
     const heard = Date.now();
+    if (!testQuestions.length && !whisperAvailable()) return { transcript: '', notice: 'Instale o Whisper, como diz o README.' };
     const raw = testQuestions.shift() ?? await transcribe(audio, voice.signal);
     // An answer to its own question needs no wake word.
     const transcript = owner.asking ? afterWake(raw, '') : afterWake(raw, meter.settings().wake);
@@ -404,7 +401,7 @@ function openDisplay(life: Life): void {
     const kept = owner.owner();
     return kept && { name: kept.name, since: kept.since, face: kept.faces.length > 0 };
   };
-  const preferences = () => ({ owner: ownerSummary(), kokoro: hasKokoro(), whisper: whisperAvailable(), settings: meter.settings(), stats: meter.totals(), facts: life.facts() });
+  const preferences = () => ({ owner: ownerSummary(), kokoro: hasKokoro(), settings: meter.settings(), stats: meter.totals(), facts: life.facts() });
   const habits = () => readHabits(life.value('company:habits'));
   handle(channels.habits, habits);
   handle(channels.play, game => {

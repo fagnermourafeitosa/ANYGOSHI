@@ -15,7 +15,7 @@ import type { PlaceAnswer } from './location';
 
 import type { Settings, createMeter } from './usage';
 import type { Fact } from './memory/store';
-export type Preferences = { kokoro: boolean; whisper: boolean; settings: Settings; stats: ReturnType<ReturnType<typeof createMeter>['totals']>; facts: Fact[]; owner?: { name: string; since: number; face: boolean } };
+export type Preferences = { kokoro: boolean; settings: Settings; stats: ReturnType<ReturnType<typeof createMeter>['totals']>; facts: Fact[]; owner?: { name: string; since: number; face: boolean } };
 export const channels = {
   habits: 'company:habits',
   play: 'company:play',

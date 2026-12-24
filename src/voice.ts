@@ -4,8 +4,6 @@ import type { Mood as Feelings, MoodChange } from './mood';
 export const sampleRate = 16_000;
 export const maxRecordingSeconds = 35;
 
-export const paces = ['lento', 'natural', 'animado'] as const;
-export type Pace = typeof paces[number];
 
 /** Portrait expressions a reply can ask for. Each must exist in portrait-frames.ts. */
 export const moods = ['neutro', 'alegria', 'curiosidade', 'surpresa', 'desconfianca', 'concentracao'] as const;
